@@ -1,0 +1,13 @@
+fastapi
+uvicorn[standard]
+pydantic>=2,<3
+pydantic-settings
+sqlalchemy>=2
+psycopg[binary]
+alembic
+openpyxl
+pyyaml
+python-multipart
+pyjwt
+pytest
+httpx

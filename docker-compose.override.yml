@@ -1,0 +1,47 @@
+services:
+  identity-test:
+    build: ./backend/identity-test
+    environment:
+      HERMES_URL: http://host.docker.internal:8642
+      API_KEY: ${HERMES_API_KEY}
+      JWT_SECRET: ${JWT_SECRET}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped
+
+  # open-webui:
+  #   environment:
+  #     ENABLE_FORWARD_USER_INFO_HEADERS: "true"
+  #     FORWARD_USER_INFO_HEADER_JWT_SECRET: ${JWT_SECRET}
+  open-webui:
+    environment:
+      ENABLE_FORWARD_USER_INFO_HEADERS: "true"
+      FORWARD_USER_INFO_HEADER_JWT_SECRET: ${JWT_SECRET}
+      WEBUI_SECRET_KEY: ${WEBUI_SECRET_KEY}
+  
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: platform
+      POSTGRES_PASSWORD: platform
+      POSTGRES_DB: platform
+    volumes:
+      - platform-db:/var/lib/postgresql/data
+    restart: unless-stopped
+
+
+  platform-api:
+    build: ./backend/platform-api
+    environment:
+      JWT_SECRET: ${JWT_SECRET}
+      DATABASE_URL: postgresql+psycopg://platform:platform@db:5432/platform
+    ports:
+      - "127.0.0.1:8001:8000"
+    restart: unless-stopped
+    depends_on:
+      - db
+    volumes:
+      - ./backend/platform-api/storage:/app/storage
+      - ./backend/platform-api/app/agents/dcc/rules:/app/app/agents/dcc/rules
+volumes:
+  platform-db:

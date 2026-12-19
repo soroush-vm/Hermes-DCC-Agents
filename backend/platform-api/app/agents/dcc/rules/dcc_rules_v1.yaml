@@ -1,0 +1,54 @@
+# DCC Validation Ruleset — VPIS register (Vendor Print Index Schedule)
+ruleset_version: "1.0.0"
+
+# Shared description of the register sheet (used by every validator)
+register:
+  sheet: "VPIS"
+  header_row: 2
+  first_data_row: 3
+  document_number_column: "DOCUMENT NO."
+  # Technical Query rows are not checked
+  skip_document_prefixes: ["AISPC-TQ"]
+
+workbook:
+  required_sheets: ["Cover", "Tabulation Page", "VPIS"]
+  required_columns:
+    - "No."
+    - "DOCUMENT NO."
+    - "DOCUMENT TITLE"
+    - "DISCIPLINE"
+    - "Weight Factor"
+    - "Class"
+    - "Doc. Rev."
+    - "DTA~PSM"
+    - "ST."
+
+title_block:
+  sheet: "Cover"
+  # Joined with "-" these cells give the document number of the register itself
+  document_number_cells: ["L9", "O9", "P9", "R9", "T9", "V9", "X9", "AA9", "AC9"]
+  revision_cell: "AE9"
+
+revision:
+  revision_column: "Doc. Rev."
+  revision_pattern: '^A\d+$'
+  # Every column with this header (one per review cycle)
+  status_column: "ST."
+  allowed_status: ["CODE 1", "CODE 2", "CODE 3", "CODE 4", "NO CODE", "-"]
+
+data_integrity:
+  document_number_pattern: '^[A-Z]+-\d{2}-\d{3}-VP-[A-Z]+-[A-Z]{2}-\d{4}-[A-Z]{3}-\d{4}$'
+  discipline_column: "DISCIPLINE"
+  discipline_segment: 5          # 0-based part of the document number
+  row_number_column: "No."
+  # Every column with this header holds a Shamsi date like 14041018
+  shamsi_date_column: "Date"
+  planned_date_columns:
+    - "PLANNED ISSUE DATE(FIRST) (DD/MM/YYYY)"
+    - "PLANNED ISSUE DATE(FINAL) (DD/MM/YYYY)"
+  weight_column: "Weight Factor"
+  weight_total: 1.0
+  allowed_values:
+    "P.O.I (PSM) FIRST ISSUE": ["IFA", "IFR", "IFI"]
+    "Class": ["1A", "2A", "3"]
+    "DTA~PSM": ["DTA", "PSM"]

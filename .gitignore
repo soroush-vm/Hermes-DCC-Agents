@@ -6,3 +6,5 @@ venv/
 generated/
 *.log
 *.pdf
+/backend/platform-api/storage/*
+!/backend/platform-api/storage/.gitkeep

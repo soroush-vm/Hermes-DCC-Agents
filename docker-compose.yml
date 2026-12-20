@@ -21,5 +21,12 @@ services:
     volumes:
       - ./backend/platform-api/storage:/app/storage
       - ./backend/platform-api/app/agents/dcc/rules:/app/app/agents/dcc/rules
+  dcc-filing:
+    build: ./backend/dcc-filing
+    env_file: ./backend/dcc-filing/.env
+    volumes:
+      - dcc-filing-data:/data
+    restart: unless-stopped
 volumes:
   open-webui:
+  dcc-filing-data:

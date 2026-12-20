@@ -1,0 +1,16 @@
+# Add this service to the existing docker-compose.yml on 192.168.1.185
+# (same network as open-webui), or run it alongside:
+#   docker compose -f docker-compose.yml -f docker-compose.dcc-filing.yml up -d dcc-filing
+services:
+  dcc-filing:
+    build: ./dcc-filing
+    container_name: dcc-filing
+    restart: unless-stopped
+    env_file: ./dcc-filing/.env
+    volumes:
+      - dcc-filing-data:/data
+    ports:
+      - "8010:8010"   # can be removed if only Open WebUI uses it
+
+volumes:
+  dcc-filing-data:

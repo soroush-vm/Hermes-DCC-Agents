@@ -5,5 +5,4 @@ __pycache__/
 venv/
 generated/
 *.log
-**/storage/
 *.pdf

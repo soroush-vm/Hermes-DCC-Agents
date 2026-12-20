@@ -26,7 +26,7 @@ class Settings(BaseSettings):
 
     # Folder names inside the project root
     folder_basics: str = "00-BASICS"
-    folder_ours_inputs: str = "OURS-INPUTS"
+    folder_ours_inputs: str = "OUR-INPUTS"
     folder_vendor_inputs: str = "VENDOR-INPUTS"
     folder_outgoing: str = "921- Transmittal & Email"
     folder_received: str = "921- Received"

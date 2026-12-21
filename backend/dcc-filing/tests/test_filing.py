@@ -56,10 +56,10 @@ def test_ours_new_transmittals(env):
 
     done = executor.apply(planner.load_plan(plan.id, s), st, s)
     assert done.status == "applied"
-    tr2 = root / OUT / trs[f"{DOC}-A1"] / f"{DOC}-A1"
+    tr2 = root / OUT / trs[f"{DOC}-A1"]
     assert (tr2 / f"{DOC}-A1.pdf").read_bytes() == b"pdf"
     assert (tr2 / f"{DOC}-A1.docx").exists()
-    tr3 = root / OUT / trs[f"{SCH}-A0"] / f"{SCH}-A0"
+    tr3 = root / OUT / trs[f"{SCH}-A0"]
     assert sorted(p.name for p in tr3.iterdir()) == [f"{SCH}-A0.pdf", f"{SCH}-A0.xer", f"{SCH}-A0.xlsx"]
     assert (root / "OURS-INPUTS/bad name.pdf").exists()
     log = (root / "_LOG/filing-log.csv").read_text()
@@ -156,3 +156,87 @@ def test_smb_paths(monkeypatch):
     assert st._unc("OURS-INPUTS/a b.pdf") == r"\\192.168.1.2\pskda-1\PUBLIC FOLDERS\New\Test Agent DCC\OURS-INPUTS\a b.pdf"
     with pytest.raises(ValueError):
         st._unc("../secret")
+
+
+TITLE_BLOCK = """Owner/MC:                                              Contractors:
+          ANDIMESHK IBN SINA PETROCHEMICAL COMPANY ETHYLENE OXIDE PLANT
+                       P.o. No.:PSM-AISP-P-403-0043
+                        TIME SCHEDULE FOR WTP
+   Owner   Unit   Section   Project Vendor Discipline   PO.   Type   Serial   Rev.     Page 1 of 34
+   AISPC   10      910       VP      DTA      PM        0043  SCH    0001     A1       Class : 1A
+  A1        1404/01/20                  ISSUED FOR APPROVAL           F.Zandieh
+  A0        1403/11/20             ISSUED FOR INFORMATION             F.Zandieh
+ Rev.       Issue Date                     Purpose of Issue
+"""
+
+
+def test_title_block_text():
+    from dcc_filing import extract
+    i = extract.parse_title_block_text(TITLE_BLOCK)
+    assert (i.doc_no, i.rev, i.title, i.sheets, i.doc_class) == (SCH, "A1", "TIME SCHEDULE FOR WTP", 34, "1A")
+    assert i.purpose == "ISSUED FOR APPROVAL" and extract.poi_from_purpose(i.purpose) == "IFA"
+
+
+def make_template() -> bytes:
+    import io
+    import docx
+    d = docx.Document()
+    h = d.sections[0].header
+    ht = h.add_table(rows=2, cols=3, width=docx.shared.Cm(16))
+    ht.cell(0, 0).text = "${sender_log}"
+    ht.cell(0, 1).text = "Transmittal No.:"
+    ht.cell(0, 2).text = "OLD"
+    ht.cell(1, 1).text = "Transmittal Date:"
+    ht.cell(1, 2).text = "OLD"
+    t = d.add_table(rows=2, cols=7)
+    for i, x in enumerate(["Item", "Document No.", "Document Title", "Rev.", "*POI", "Size", "Sheet"]):
+        t.cell(0, i).text = x
+        t.cell(1, i).text = "old"
+    out = io.BytesIO()
+    d.save(out)
+    return out.getvalue()
+
+
+def test_ours_with_transmittal(env, monkeypatch):
+    from dcc_filing import extract, transmittal
+    root, s, st = env
+    (root / "00-BASICS/AISPC-10-VPIS-DTA_PSM-TR-0000.docx").write_bytes(make_template())
+    monkeypatch.setattr(extract, "_pdf_text_first_page", lambda data: TITLE_BLOCK)
+    monkeypatch.setattr(extract, "_pdf_pages_and_size", lambda data: (34, "A4"))
+    touch(root, f"OURS-INPUTS/{SCH}-A1.pdf")
+    touch(root, f"OURS-INPUTS/{SCH}-A1.xer")
+    plan = planner.plan_ours(st, s)
+    g = plan.groups[0]
+    assert g["meta"]["title"] == "TIME SCHEDULE FOR WTP" and g["meta"]["poi"] == "IFA"
+    assert "TIME SCHEDULE FOR WTP" in plan.summary_fa()
+    done = executor.apply(plan, st, s)
+    assert done.status == "applied", done.result
+    tr = root / OUT / "AISPC-10-VPIS-DTA_PSM-TR-0001"
+    assert sorted(p.name for p in tr.iterdir()) == [f"{SCH}-A1.pdf", f"{SCH}-A1.xer",
+                                                    "AISPC-10-VPIS-DTA_PSM-TR-0001.docx"]
+    back = transmittal.read_back((tr / "AISPC-10-VPIS-DTA_PSM-TR-0001.docx").read_bytes())
+    assert back["header"]["no"] == "AISPC-10-VPIS-DTA/PSM-TR-0001"
+    assert back["rows"][1] == ["1", SCH, "TIME SCHEDULE FOR WTP", "A1", "IFA", "A4", "34"]
+
+
+def test_title_block_mismatch_blocks(env, monkeypatch):
+    from dcc_filing import extract
+    root, s, st = env
+    monkeypatch.setattr(extract, "_pdf_text_first_page", lambda data: TITLE_BLOCK)
+    touch(root, f"OURS-INPUTS/{SCH}-A0.pdf")  # file says A0, title block says A1
+    plan = planner.plan_ours(st, s)
+    assert plan.ops == [] and "ریویژن" in plan.problems[0]["reason"]
+
+
+def test_title_above_po_line_word_layout():
+    from dcc_filing import extract
+    text = """ANDIMESHK IBN SINA PETROCHEMICAL COMPANY ETHYLENE OXIDE PLANT
+BASIS OF DESIGN
+P.O. NO.: PSM-AISP-P-403-0043
+Owner   Unit   Section   Project   Vendor   Discipline   PO.   Type   Serial   Rev.   Page 1 Of 12
+AISPC   10   910   VP   DTA   PR   0043   DBA   0123   A0   Class: 2A
+A0   1403/12/13   ISSUE FOR REVIEW   O.H.   H.J.   F.M.
+"""
+    i = extract.parse_title_block_text(text)
+    assert (i.doc_no, i.rev, i.title, i.sheets) == (DOC, "A0", "BASIS OF DESIGN", 12)
+    assert extract.poi_from_purpose(i.purpose) == "IFR"

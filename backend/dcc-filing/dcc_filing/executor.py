@@ -42,6 +42,8 @@ def check(plan: Plan, storage: Storage, s: Settings) -> None:
     if datetime.now(timezone.utc) - created > timedelta(minutes=s.plan_ttl_minutes):
         raise PlanError("طرح قدیمی شده است؛ دوباره طرح بگیر.")
     for op in plan.ops:
+        if op.op == "transmittal" and not storage.exists(op.src):
+            raise PlanError(f"قالب ترنسمیتال پیدا نشد: {op.src}")
         if op.op != "move":
             continue
         if not storage.exists(op.src):
@@ -53,8 +55,7 @@ def check(plan: Plan, storage: Storage, s: Settings) -> None:
     if plan.source == "ours":
         # A new transmittal number must still be free
         for g in plan.groups:
-            tr_dir = g["dst"].rsplit("/", 1)[0]
-            if storage.exists(tr_dir):
+            if storage.exists(g["dst"]):
                 raise PlanError(f"پوشه {g['tr']} در این فاصله ساخته شده است. دوباره طرح بگیر.")
 
 
@@ -66,6 +67,11 @@ def apply(plan: Plan, storage: Storage, s: Settings, user: str = "chat") -> Plan
         for op in plan.ops:
             if op.op == "mkdir":
                 storage.makedirs(op.dst)
+                continue
+            if op.op == "transmittal":
+                dst = _free_name(storage, op.dst)
+                storage.write_new(dst, _make_transmittal(op, storage, s))
+                done.append({"src": "(new transmittal)", "dst": dst})
                 continue
             dst = _free_name(storage, op.dst)
             if dst != op.dst:
@@ -83,6 +89,18 @@ def apply(plan: Plan, storage: Storage, s: Settings, user: str = "chat") -> Plan
     _log(plan, done, storage, s, user)
     save_plan(plan, s)
     return plan
+
+
+def _optional(storage: Storage, rel: str) -> bytes | None:
+    return storage.read_bytes(rel) if storage.exists(rel) else None
+
+
+def _make_transmittal(op, storage: Storage, s: Settings) -> bytes:
+    from . import transmittal
+    return transmittal.build(
+        storage.read_bytes(op.src), op.data["tr_no"], op.data["tr_date"], op.data["rows"],
+        sender_logo=_optional(storage, join(s.folder_basics, s.sender_logo)),
+        project_logo=_optional(storage, join(s.folder_basics, s.project_logo)))
 
 
 def _log(plan: Plan, done: list[dict], storage: Storage, s: Settings, user: str) -> None:

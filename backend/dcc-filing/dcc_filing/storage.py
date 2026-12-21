@@ -32,6 +32,8 @@ class Storage(Protocol):
     def stat(self, rel: str) -> Entry: ...
     def move(self, src: str, dst: str) -> None: ...
     def append_text(self, rel: str, text: str) -> None: ...
+    def read_bytes(self, rel: str) -> bytes: ...
+    def write_new(self, rel: str, data: bytes) -> None: ...
     def describe(self) -> str: ...
 
 
@@ -94,6 +96,13 @@ class LocalStorage:
         with open(p, "a", encoding="utf-8", newline="") as f:
             f.write(text)
 
+    def read_bytes(self, rel: str) -> bytes:
+        return self._abs(rel).read_bytes()
+
+    def write_new(self, rel: str, data: bytes) -> None:
+        with open(self._abs(rel), "xb") as f:  # fails if the file exists
+            f.write(data)
+
     def describe(self) -> str:
         return str(self.root)
 
@@ -107,8 +116,13 @@ class SmbStorage:
 
         self._smb = smbclient
         self.server = server
-        user = f"{domain}\\{username}" if domain else username
-        smbclient.register_session(server, username=user, password=password, port=port)
+        if username:
+            user = f"{domain}\\{username}" if domain else username
+            smbclient.register_session(server, username=user, password=password, port=port)
+        else:
+            # Guest access (share opens without a password). Guest sessions cannot sign.
+            smbclient.register_session(server, username="Guest", password="", port=port,
+                                       auth_protocol="ntlm", require_signing=False)
         base = base_path.replace("/", "\\").strip("\\")
         self.root = f"\\\\{server}\\{share}" + (f"\\{base}" if base else "")
 
@@ -154,6 +168,14 @@ class SmbStorage:
         with self._smb.open_file(self._unc(rel), mode="a", encoding="utf-8", newline="") as f:
             f.write(text)
 
+    def read_bytes(self, rel: str) -> bytes:
+        with self._smb.open_file(self._unc(rel), mode="rb") as f:
+            return f.read()
+
+    def write_new(self, rel: str, data: bytes) -> None:
+        with self._smb.open_file(self._unc(rel), mode="xb") as f:  # fails if the file exists
+            f.write(data)
+
     def describe(self) -> str:
         return self.root
 
@@ -162,8 +184,6 @@ def make_storage(settings) -> Storage:
     if settings.storage == "local":
         return LocalStorage(settings.local_root)
     if settings.storage == "smb":
-        if not settings.smb_username:
-            raise RuntimeError("SMB_USERNAME and SMB_PASSWORD must be set in .env")
         return SmbStorage(settings.smb_server, settings.smb_share, settings.smb_base_path,
                           settings.smb_username, settings.smb_password,
                           settings.smb_domain, settings.smb_port)

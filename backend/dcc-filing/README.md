@@ -10,9 +10,9 @@ smb://192.168.1.2/pskda-1/PUBLIC FOLDERS/New/Test Agent DCC
 ├── VENDOR-INPUTS        ← فایل‌های دریافتی از PSM
 ├── 921- Transmittal & Email
 │   └── AISPC-10-VPIS-DTA_PSM-TR-0503
-│       └── AISPC-10-910-VP-DTA-PR-0043-DBA-0123-A0
-│           ├── ...-DBA-0123-A0.pdf
-│           └── ...-DBA-0123-A0.docx
+│       ├── ...-DBA-0123-A0.pdf
+│       ├── ...-DBA-0123-A0.docx
+│       └── AISPC-10-VPIS-DTA_PSM-TR-0503.docx   ← ساخته‌شده از قالب
 ├── 921- Received
 │   └── AISPC-10-VPIS-PSM_DTA-TR-0005   (نام فایل‌ها دست نمی‌خورد)
 └── _LOG/filing-log.csv
@@ -24,6 +24,20 @@ smb://192.168.1.2/pskda-1/PUBLIC FOLDERS/New/Test Agent DCC
 - هر «شماره مدرک + ریویژن» یک ترنسمیتال جدید می‌گیرد و حداقل یک PDF لازم دارد.
 - شماره ترنسمیتال = بزرگ‌ترین شماره موجود + ۱ (یا `TR_START` اگر بزرگ‌تر باشد).
 - اگر همان مدرک و ریویژن قبلاً ارسال شده باشد، جابه‌جا نمی‌شود.
+
+## مشخصات از خود مدرک
+از صفحهٔ اول PDF (اگر نشد، از هدر فایل Word یا Cover فایل اکسل) خوانده می‌شود:
+شماره مدرک و ریویژن، Document Title، تعداد صفحه (Page 1 of N)، Class، Purpose of Issue، اندازه کاغذ.
+- اگر شماره یا ریویژن داخل مدرک با نام فایل فرق کند، آن مدرک جابه‌جا نمی‌شود.
+- POI از Purpose of Issue همان ریویژن گرفته می‌شود (ISSUED FOR APPROVAL → IFA، ISSUE FOR REVIEW → IFR و ...).
+- به‌روزرسانی VPIS در این ابزار نیست و سرویس جداگانه‌ای خواهد بود.
+
+## فایل ترنسمیتال
+- قالب: `00-BASICS/AISPC-10-VPIS-DTA_PSM-TR-0000.docx`
+- فقط Transmittal No. و Transmittal Date و جدول مدرک عوض می‌شوند. بخش Sender/Receiver و پایین صفحه دست نمی‌خورد.
+- تاریخ ترنسمیتال = زمانی که PDF در پوشهٔ ورودی گذاشته شده (به وقت تهران).
+- رنگ زرد خانه‌های پرشده برداشته می‌شود.
+- اگر `sender_logo.png` و `project_logo.png` در 00-BASICS باشند، جای `${sender_log}` و `${project_logo}` گذاشته می‌شوند.
 
 ## قانون VENDOR-INPUTS
 - هر بسته در یک پوشه که نامش شماره ترنسمیتال PSM را دارد (`AISPC-10-VPIS-PSM_DTA-TR-0005`)، یا

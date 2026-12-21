@@ -26,7 +26,7 @@ class Settings(BaseSettings):
 
     # Folder names inside the project root
     folder_basics: str = "00-BASICS"
-    folder_ours_inputs: str = "OUR-INPUTS"
+    folder_ours_inputs: str = "OURS-INPUTS"
     folder_vendor_inputs: str = "VENDOR-INPUTS"
     folder_outgoing: str = "921- Transmittal & Email"
     folder_received: str = "921- Received"
@@ -35,6 +35,13 @@ class Settings(BaseSettings):
     # First transmittal number to use when the outgoing folder holds fewer.
     # Next number = max(highest existing number, tr_start - 1) + 1
     tr_start: int = 1
+
+    # Transmittal template in 00-BASICS. If this file is missing, the first .docx in
+    # 00-BASICS whose name has "transmittal" or "TR-0000" in it is used.
+    tr_template: str = "AISPC-10-VPIS-DTA_PSM-TR-0000.docx"
+    sender_logo: str = "sender_logo.png"
+    project_logo: str = "project_logo.png"
+    timezone: str = "Asia/Tehran"
 
     # Where plans are kept between "plan" and "apply" (local disk of the service)
     plan_dir: str = "/data/plans"

@@ -1,5 +1,7 @@
 FROM python:3.12-slim
 WORKDIR /app
+# pdftotext reads PDF title blocks more cleanly (pypdf is the fallback)
+RUN apt-get update && apt-get install -y --no-install-recommends poppler-utils && rm -rf /var/lib/apt/lists/*
 COPY pyproject.toml ./
 COPY dcc_filing ./dcc_filing
 RUN pip install --no-cache-dir .

@@ -74,7 +74,7 @@ def vpis_apply(plan_id: str, s: Settings = Depends(get_settings),
 def vpis_document(doc_no: str, s: Settings = Depends(get_settings)):
     path = planner.find_master(storage(), s)
     if not path:
-        raise HTTPException(404, "اکسل جامع پیدا نشد.")
+        raise HTTPException(404, "فایل VPIS هنوز ساخته نشده است؛ اول vpis_plan و vpis_apply.")
     m = Master(storage().read_bytes(path), s.vpis_sheet)
     key = doc_no.strip().upper()
     row = m.find_row(key)

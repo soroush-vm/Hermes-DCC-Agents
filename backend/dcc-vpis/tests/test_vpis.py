@@ -24,7 +24,7 @@ NEW = "AISPC-10-910-VP-DTA-ME-0043-DSH-0999"
 TQ = "AISPC-TQ-DTA-0001"
 OUT = "921- Transmittal & Email"
 REC = "921- Received"
-MASTER = "00-BASICS/921- Andimeshk Report.xlsx"
+MASTER = "921- VPIS.xlsx"  # the working file, in the project root
 
 HEAD = ["No.", None, "DOCUMENT NO.", "DOCUMENT TITLE", None, None, None, "DISCIPLINE",
         "PLANNED ISSUE DATE(FIRST)\n(DD/MM/YYYY)", "PLANNED ISSUE DATE(FINAL)\n(DD/MM/YYYY)",
@@ -61,7 +61,8 @@ def make_master(path: str) -> None:
     # row 5 and 6 empty, then the TQ list
     ws["B7"], ws["D7"], ws["E7"] = 3, TQ, "Lamella"
     ws["U4"].fill = openpyxl.styles.PatternFill("solid", fgColor="FFFF00")
-    os.makedirs(os.path.dirname(path), exist_ok=True)
+    if os.path.dirname(path):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
     wb.save(path)
 
 
@@ -191,7 +192,7 @@ def test_apply_refuses_when_excel_is_open_or_changed(env):
     make_transmittal(str(root / OUT / tr / f"{tr}.docx"), tr, "2026-12-20 10:15:00",
                      [(DOC1, "TIME SCHEDULE FOR WTP", "A2", "IFA")])
     plan = planner.plan_update(st, s)
-    lock = root / "00-BASICS" / "~$921- Andimeshk Report.xlsx"
+    lock = root / "~$921- VPIS.xlsx"
     lock.write_bytes(b"")
     with pytest.raises(executor.PlanError):
         executor.apply(plan, st, s)
@@ -221,3 +222,59 @@ def test_old_transmittals_can_be_skipped(env):
     s2 = s.model_copy(update={"tr_out_from": 503})
     assert not planner.plan_update(st, s2).groups
     assert planner.plan_update(st, s2, tr=tr).groups  # asking for one by name still works
+
+
+def test_blank_client_vpis_gets_tracking_columns(tmp_path):
+    """The client's blank VPIS: header in row 9, no Doc. Rev. / DTA. TR columns, empty grid."""
+    root = tmp_path / "root"
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "VPIS"
+    for col, h in zip("ABELMNOPQRST", ["No.", "DOCUMENT NO.", "DOCUMENT TITLE", "DISCIPLINE",
+                                        "PLANNED ISSUE DATE(FIRST)", "PLANNED ISSUE DATE(FINAL)",
+                                        "P.O.I (PSM ) FINAL ISSUE", "P.O.I (PSM) FIRST ISSUE",
+                                        "P.O.I (MC )\n FINAL ISSUE", "P.O.I (MC)\n FIRST ISSUE",
+                                        "Weight Factor", "Class"]):
+        ws[f"{col}9"] = h
+    thin = openpyxl.styles.Side(style="thin")
+    for r in range(10, 15):
+        ws[f"T{r}"].border = openpyxl.styles.Border(left=thin, right=thin, top=thin, bottom=thin)
+    path = root / "00-BASICS" / "921- Andimeshk Report-1405 09 16.xlsx"
+    path.parent.mkdir(parents=True)
+    wb.save(path)
+    s = Settings(storage="local", local_root=str(root), plan_dir=str(tmp_path / "plans"), _env_file=None)
+    template_bytes = path.read_bytes()
+    st = LocalStorage(str(root))
+    tr = "AISPC-10-VPIS-DTA_PSM-TR-0503"
+    make_transmittal(str(root / OUT / tr / f"{tr}.docx"), tr, "2026-12-20 10:15:00",
+                     [(DOC2, "Basis of design FOR WTP", "A0", "IFA")])
+    plan = planner.plan_update(st, s)
+    assert plan.create and plan.base.endswith("1405 09 16.xlsx")
+    plan = executor.apply(plan, st, s)
+    assert plan.status == "applied", plan.result
+    assert path.read_bytes() == template_bytes  # 00-BASICS is only read
+    work = root / "921- VPIS.xlsx"
+    ws = openpyxl.load_workbook(work)["VPIS"]
+    assert [ws.cell(9, c).value for c in range(21, 29)] == \
+        ["Doc. Rev.", "DTA~PSM", "ST.", "DTA. TR", "Date", "PSM-COMMENTS", "Date", "ST."]
+    assert ws["A10"].value == 1 and ws["B10"].value == DOC2 and ws["L10"].value == "PR"
+    assert ws["P10"].value == "IFA" and ws["U10"].value == "A0" and ws["X10"].value == tr
+    assert ws["Z12"].border.left.style == "thin"  # grid continues into the new columns
+
+    # later changes go into the working file, not the template
+    tr2 = "AISPC-10-VPIS-DTA_PSM-TR-0504"
+    make_transmittal(str(root / OUT / tr2 / f"{tr2}.docx"), tr2, "2026-12-21 09:00:00",
+                     [(DOC2, "Basis of design FOR WTP", "A1", "IFA")])
+    plan = planner.plan_update(st, s)
+    assert not plan.create and plan.base == "921- VPIS.xlsx"
+    assert executor.apply(plan, st, s).status == "applied"
+    ws = openpyxl.load_workbook(work)["VPIS"]
+    assert ws["U10"].value == "A1" and ws["AC10"].value == tr2  # second round trip block added
+    assert path.read_bytes() == template_bytes
+
+
+def test_master_inside_basics_is_refused(env):
+    root, s, st = env
+    s2 = s.model_copy(update={"vpis_master": "00-BASICS/x.xlsx"})
+    plan = planner.plan_update(st, s2)
+    assert "00-BASICS" in plan.problems[0]["reason"]

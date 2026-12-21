@@ -86,8 +86,16 @@ def _set_value(c, value) -> None:
         t.set("{http://www.w3.org/XML/1998/namespace}space", "preserve")
 
 
-def patch(xlsx: bytes, sheet_name: str, changes: dict[tuple[int, int], object]) -> bytes:
-    """changes: {(row, col): value}, row and col counted from 1."""
+def patch(xlsx: bytes, sheet_name: str, changes: dict[tuple[int, int], object],
+          header_row: int | None = None, extend_cols: list[int] | None = None) -> bytes:
+    """changes: {(row, col): value}, row and col counted from 1.
+
+    A new (or unstyled) cell takes the style of the cell above it in the same column,
+    without looking above header_row for data rows; if there is none, the style of the
+    nearest styled cell to its left in the same row (used for added columns).
+    extend_cols: columns added to the table; every table row (a row with a styled cell just
+    left of them) gets empty cells there with the style of its last styled cell, so the
+    grid lines go on to the new columns."""
     zin = zipfile.ZipFile(io.BytesIO(xlsx))
     part = sheet_part(zin, sheet_name)
     root = etree.fromstring(zin.read(part))
@@ -96,14 +104,55 @@ def patch(xlsx: bytes, sheet_name: str, changes: dict[tuple[int, int], object]) 
     rows: dict[int, etree._Element] = {int(r.get("r")): r for r in sheet_data.findall(f"{Q}row")}
 
     def style_above(row_no: int, col: int) -> str | None:
-        for r in range(row_no - 1, max(row_no - 20, 0), -1):
+        stop = header_row if header_row and row_no > header_row else 0
+        for r in range(row_no - 1, max(row_no - 20, stop), -1):
             row = rows.get(r)
             if row is None:
                 continue
             for c in row.findall(f"{Q}c"):
-                if split_ref(c.get("r"))[1] == col:
+                if split_ref(c.get("r"))[1] == col and c.get("s") not in (None, "0"):
                     return c.get("s")
         return None
+
+    def style_left(row_no: int, col: int) -> str | None:
+        row = rows.get(row_no)
+        if row is None:
+            return None
+        best = None
+        for c in row.findall(f"{Q}c"):
+            ccol = split_ref(c.get("r"))[1]
+            if ccol < col and c.get("s") not in (None, "0"):
+                best = c.get("s")
+        return best
+
+    def inherited(row_no: int, col: int) -> str | None:
+        if header_row and row_no == header_row:
+            return style_left(row_no, col) or style_above(row_no, col)
+        return style_above(row_no, col) or style_left(row_no, col)
+
+    if extend_cols and header_row:
+        ref_col = min(extend_cols) - 1
+        for r in sorted(rows):
+            if r < header_row:
+                continue
+            row = rows[r]
+            cells = {split_ref(c.get("r"))[1]: c for c in row.findall(f"{Q}c")}
+            ref = cells.get(ref_col)
+            if ref is None or ref.get("s") in (None, "0"):
+                continue
+            for col in extend_cols:
+                if col in cells and cells[col].get("s") not in (None, "0"):
+                    continue
+                if col not in cells:
+                    cells[col] = etree.Element(f"{Q}c", r=f"{col_letter(col)}{r}")
+                    after = [c for k, c in cells.items() if k > col and c.getparent() is row]
+                    if after:
+                        min(after, key=lambda c: split_ref(c.get("r"))[1]).addprevious(cells[col])
+                    else:
+                        row.append(cells[col])
+                cells[col].set("s", ref.get("s"))
+            if row.get("spans"):
+                del row.attrib["spans"]
 
     def get_row(row_no: int):
         row = rows.get(row_no)
@@ -140,15 +189,16 @@ def patch(xlsx: bytes, sheet_name: str, changes: dict[tuple[int, int], object]) 
             if value is None or value == "":
                 continue
             cell = etree.Element(f"{Q}c", r=ref)
-            s = style_above(row_no, col)
-            if s:
-                cell.set("s", s)
             if insert_before is not None:
                 insert_before.addprevious(cell)
             else:
                 row.append(cell)
             if row.get("spans"):
                 del row.attrib["spans"]  # optional hint; Excel rebuilds it
+        if cell.get("s") in (None, "0") and value not in (None, ""):
+            st = inherited(row_no, col)
+            if st:
+                cell.set("s", st)
         _set_value(cell, value)
 
     # keep <dimension> covering the used range

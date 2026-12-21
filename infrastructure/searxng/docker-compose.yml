@@ -1,0 +1,15 @@
+services:
+  searxng:
+    image: searxng/searxng:latest
+    container_name: searxng
+    restart: unless-stopped
+    volumes:
+      - ./config:/etc/searxng
+    mem_limit: 1g
+    cpus: 1.0
+    networks:
+      - dana
+networks:
+  dana:
+    external: true
+    name: enterprise-agent-platform_default

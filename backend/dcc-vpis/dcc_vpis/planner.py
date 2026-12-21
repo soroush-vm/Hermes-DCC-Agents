@@ -47,6 +47,10 @@ class Plan:
     groups: list[dict] = field(default_factory=list)
     problems: list[dict] = field(default_factory=list)
     already: int = 0  # transmittal folders that are already in the Excel
+    header_changes: list[dict] = field(default_factory=list)  # columns added to the sheet
+    header_row: int = 0
+    create: bool = False  # the working file does not exist yet; it is made from base
+    base: str = ""  # the file the plan was read from (the working file, or the template)
     status: str = "pending"
     result: dict = field(default_factory=dict)
 
@@ -58,10 +62,15 @@ class Plan:
         return Plan(**d)
 
     def changes(self) -> list[dict]:
-        return [c for g in self.groups for c in g["changes"]]
+        return list(self.header_changes) + [c for g in self.groups for c in g["changes"]]
 
     def summary_fa(self) -> str:
         lines = [f"اکسل: {self.master} (شیت {self.sheet})"]
+        if self.create:
+            lines.append(f"این فایل هنوز نیست و با اجرای این طرح از روی قالب {self.base} ساخته می‌شود. قالب دست نمی‌خورد.")
+        if self.header_changes:
+            cols = "، ".join(f"{c['ref']}: {c['new']}" for c in self.header_changes)
+            lines.append(f"این سرستون‌ها به انتهای جدول اضافه می‌شوند: {cols}")
         if self.groups:
             lines.append("")
             lines.append("| ترنسمیتال | نوع | تاریخ | مدرک | ردیف | تغییرات |")
@@ -86,15 +95,24 @@ class Plan:
             lines.append("این موارد ثبت نمی‌شوند:")
             for p in self.problems:
                 lines.append(f"- {p['where']}: {p['reason']}")
-        if self.changes():
+        if self.changes() or self.create:
             lines.append("")
             lines.append(f"برای اجرا بنویس: «تأیید» (شناسه طرح: {self.id})")
         return "\n".join(lines)
 
 
 def find_master(storage: Storage, s: Settings) -> str:
-    if storage.exists(s.vpis_master):
-        return s.vpis_master
+    """The working VPIS file, or "" if it has not been made yet."""
+    return s.vpis_master if storage.exists(s.vpis_master) else ""
+
+
+def in_basics(path: str, s: Settings) -> bool:
+    return path.strip("/").lower().startswith(s.folder_basics.strip("/").lower() + "/")
+
+
+def find_template(storage: Storage, s: Settings) -> str:
+    if s.vpis_template and storage.exists(s.vpis_template):
+        return s.vpis_template
     for e in storage.scandir(s.folder_basics):
         n = e.name.lower()
         if not e.is_dir and n.endswith((".xlsx", ".xlsm")) and not n.startswith("~$") and ("report" in n or "vpis" in n):
@@ -143,25 +161,36 @@ def _events(storage: Storage, s: Settings, source: str, tr: str | None, recorded
 
 
 def plan_update(storage: Storage, s: Settings, source: str = "all", tr: str | None = None) -> Plan:
-    master_path = find_master(storage, s)
     plan = Plan(id=uuid.uuid4().hex[:8], created_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
-                master=master_path, master_sha="", sheet=s.vpis_sheet)
-    if not master_path:
-        plan.problems.append({"where": s.vpis_master, "reason": "اکسل جامع پیدا نشد. مسیرش را در VPIS_MASTER بنویس."})
+                master=s.vpis_master, master_sha="", sheet=s.vpis_sheet)
+    if in_basics(s.vpis_master, s):
+        plan.problems.append({"where": s.vpis_master,
+                              "reason": f"VPIS_MASTER نباید داخل {s.folder_basics} باشد؛ آن پوشه فقط قالب است. "
+                                        "مثلاً بنویس VPIS_MASTER=921- VPIS.xlsx"})
         return plan
-    data = storage.read_bytes(master_path)
+    base = find_master(storage, s)
+    if not base:
+        base = find_template(storage, s)
+        plan.create = True
+        if not base:
+            plan.problems.append({"where": s.folder_basics,
+                                  "reason": "نه فایل VPIS هست و نه قالبی در 00-BASICS. مسیر قالب را در VPIS_TEMPLATE بنویس."})
+            return plan
+    plan.base = base
+    data = storage.read_bytes(base)
     plan.master_sha = hashlib.sha256(data).hexdigest()
     try:
         m = Master(data, s.vpis_sheet)
     except Exception as exc:
-        plan.problems.append({"where": master_path, "reason": str(exc)})
+        plan.problems.append({"where": base, "reason": str(exc)})
         return plan
-    if not m.layout.cycles:
-        plan.problems.append({"where": master_path,
-                              "reason": "در شیت VPIS ستون‌های DTA. TR / Date / PSM-COMMENTS / Date / ST. پیدا نشد."})
-        return plan
+    plan.header_row = m.layout.header_row
+    events = _events(storage, s, source, tr, m.recorded_trs(), plan)
+    if events and m.missing_columns():
+        # the client's blank VPIS: add the tracking columns after the last header
+        m.ensure_columns(plan.header_changes)
 
-    for ev in _events(storage, s, source, tr, m.recorded_trs(), plan):
+    for ev in events:
         for w in ev.warnings if not ev.docs else []:
             plan.problems.append({"where": ev.folder, "reason": w})
         for d in ev.docs:
@@ -189,8 +218,12 @@ def _sent(m: Master, ev, d, plan: Plan) -> None:
     g = _group(ev, d, row, new_row)
     log = g["changes"]
     if new_row:
+        number = m.next_number()
         m.set(row, m.col("doc_no"), d.doc_no, log, "doc_no")
-        g["left_empty"] = [LABELS_FA[k] for k in NEVER_FILLED if k == "responsible" or m.col(k)]
+        if number is not None:
+            m.set(row, m.col("no"), number, log, "no")
+        g["left_empty"] = [LABELS_FA[k] for k in NEVER_FILLED
+                           if (k == "responsible" or m.col(k)) and not (k == "no" and number is not None)]
     m.fill_if_empty(row, "title", d.title, log)
     m.fill_if_empty(row, "discipline", naming.discipline(d.doc_no), log)
     m.fill_if_empty(row, "class", d.doc_class, log)
@@ -204,6 +237,8 @@ def _sent(m: Master, ev, d, plan: Plan) -> None:
     m.set(row, m.col("direction"), "PSM", log, "direction")
 
     i = m.last_used_cycle(row) + 1
+    if i >= len(m.layout.cycles):
+        m.add_cycle(plan.header_changes)
     if i >= len(m.layout.cycles):
         plan.problems.append({"where": f"{ev.tr} / {d.doc_no}", "reason": "ستون خالی برای رفت‌وبرگشت جدید در این ردیف نمانده."})
         return

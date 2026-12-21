@@ -55,7 +55,11 @@ LABELS_FA = {
     "comment": "PSM-COMMENTS",
     "comment_date": "Date",
     "code": "ST.",
+    "header": "سرستون جدید",
 }
+
+TRIP = ["DTA. TR", "Date", "PSM-COMMENTS", "Date", "ST."]
+EXTRA = [("rev", "Doc. Rev."), ("direction", "DTA~PSM"), ("status", "ST.")]
 
 
 def _key(v) -> str:
@@ -131,7 +135,7 @@ class Master:
         self.max_row = ws.max_row
         self.max_col = ws.max_column
         self.cells: dict[tuple[int, int], object] = {}
-        for row in ws.iter_rows(min_row=self.layout.header_row + 1):
+        for row in ws.iter_rows(min_row=self.layout.header_row):
             for c in row:
                 if not _empty(c.value):
                     self.cells[(c.row, c.column)] = c.value
@@ -139,7 +143,7 @@ class Master:
         self.doc_rows: dict[str, int] = {}
         doc_col = self.layout.cols["doc_no"]
         for (r, c), v in self.cells.items():
-            if c == doc_col and isinstance(v, str):
+            if c == doc_col and isinstance(v, str) and r > self.layout.header_row:
                 self.doc_rows.setdefault(v.strip().upper(), r)
 
     # ---- reading -------------------------------------------------------------
@@ -213,6 +217,53 @@ class Master:
                 trips.append(dict(zip(("dta_tr", "date", "psm_comments", "comment_date", "code"), vals)))
         out["round_trips"] = trips
         return out
+
+    # ---- columns the sheet does not have yet ------------------------------------
+    def missing_columns(self) -> list[str]:
+        out = [label for name, label in EXTRA if not self.col(name)]
+        if not self.layout.cycles:
+            out.append(" / ".join(TRIP))
+        return out
+
+    def _next_header_col(self) -> int:
+        hr = self.layout.header_row
+        used = [c for (r, c), v in list(self.cells.items()) + list(self.changes.items())
+                if r == hr and not _empty(v)]
+        return (max(used) if used else 0) + 1
+
+    def ensure_columns(self, log: list) -> None:
+        """Adds Doc. Rev. / DTA~PSM / ST. and one round trip block after the last header,
+        when the sheet is the client's blank VPIS that has none of them."""
+        hr = self.layout.header_row
+        for name, label in EXTRA:
+            if not self.col(name):
+                c = self._next_header_col()
+                self.set(hr, c, label, log, "header")
+                self.layout.cols[name] = c
+                self.max_col = max(self.max_col, c)
+        if not self.layout.cycles:
+            self.add_cycle(log)
+
+    def add_cycle(self, log: list) -> bool:
+        """One more DTA. TR / Date / PSM-COMMENTS / Date / ST. block at the end of the header."""
+        hr = self.layout.header_row
+        c = self._next_header_col()
+        if self.layout.cycles and c != self.layout.cycles[-1].code + 1:
+            return False  # something else sits right of the last block; do not guess
+        for i, h in enumerate(TRIP):
+            self.set(hr, c + i, h, log, "header")
+        self.layout.cycles.append(Cycle(c, c + 1, c + 2, c + 3, c + 4))
+        self.max_col = max(self.max_col, c + 4)
+        return True
+
+    def next_number(self) -> int | None:
+        """No. for a new row, only when the sheet holds VP documents alone (the master keeps
+        TQs with their own numbers below, so there No. is left for people)."""
+        if not self.col("no") or any(not naming.DOC_RE.fullmatch(d) for d in self.doc_rows):
+            return None
+        nums = [v for (r, c), v in list(self.cells.items()) + list(self.changes.items())
+                if c == self.col("no") and r > self.layout.header_row and isinstance(v, (int, float))]
+        return int(max(nums, default=0)) + 1
 
     # ---- planning ------------------------------------------------------------
     def set(self, row: int, col: int | None, value, log: list, name: str) -> None:

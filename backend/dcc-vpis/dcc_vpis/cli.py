@@ -37,13 +37,23 @@ def main(argv=None) -> int:
         print("root:", st.describe())
         for name in (s.folder_basics, s.folder_outgoing, s.folder_received):
             print(f"  {'OK ' if st.isdir(name) else '-- '} {name}")
+        tpl = planner.find_template(st, s)
+        print(f"  {'OK ' if tpl else '-- '} قالب: {tpl or 'در 00-BASICS پیدا نشد'}")
         path = planner.find_master(st, s)
-        if not path:
-            print(f"  --  اکسل جامع پیدا نشد ({s.vpis_master})")
+        if planner.in_basics(s.vpis_master, s):
+            print(f"  --  VPIS_MASTER داخل {s.folder_basics} است؛ آن را به ریشه ببر، مثلاً 921- VPIS.xlsx")
             return 1
+        if not path:
+            print(f"  ..  فایل VPIS ({s.vpis_master}) هنوز نیست؛ با اولین plan و apply از روی قالب ساخته می‌شود.")
+            if not tpl:
+                return 1
+            path = tpl
         m = Master(st.read_bytes(path), s.vpis_sheet)
         print(f"  OK  {path}: {len(m.doc_rows)} مدرک، {len(m.layout.cycles)} ستون رفت‌وبرگشت، "
               f"{len(m.recorded_trs())} ترنسمیتال ثبت‌شده")
+        missing = m.missing_columns()
+        if missing:
+            print(f"      این ستون‌ها در شیت نیست و در اولین اجرا بعد از آخرین سرستون اضافه می‌شوند: {'، '.join(missing)}")
         return 0
 
     if args.cmd == "plan":
@@ -68,6 +78,9 @@ def main(argv=None) -> int:
 
     if args.cmd == "doc":
         path = planner.find_master(st, s)
+        if not path:
+            print("فایل VPIS هنوز ساخته نشده است.")
+            return 1
         m = Master(st.read_bytes(path), s.vpis_sheet)
         row = m.find_row(args.doc_no)
         if row is None:

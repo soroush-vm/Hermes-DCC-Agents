@@ -27,6 +27,16 @@ services:
     volumes:
       - dcc-filing-data:/data
     restart: unless-stopped
+  dcc-vpis:
+    build: ./backend/dcc-vpis
+    container_name: dcc-vpis
+    restart: unless-stopped
+    env_file: ./backend/dcc-vpis/.env
+    volumes:
+      - dcc-vpis-data:/data
+    ports:
+      - "8011:8011"
 volumes:
   open-webui:
   dcc-filing-data:
+  dcc-vpis-data:

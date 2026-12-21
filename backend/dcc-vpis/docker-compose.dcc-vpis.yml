@@ -1,0 +1,14 @@
+# Add this service to the docker-compose.yml on 192.168.1.185 (next to dcc-filing)
+services:
+  dcc-vpis:
+    build: ./dcc-vpis
+    container_name: dcc-vpis
+    restart: unless-stopped
+    env_file: ./dcc-vpis/.env
+    volumes:
+      - dcc-vpis-data:/data
+    ports:
+      - "8011:8011"   # can be removed if only Open WebUI uses it
+
+volumes:
+  dcc-vpis-data:

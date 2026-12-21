@@ -1,0 +1,32 @@
+services:
+  open-webui:
+    image: ghcr.io/open-webui/open-webui:main
+    ports:
+      - "3001:8080"
+    environment:
+      OPENAI_API_BASE_URL: http://host.docker.internal:8642/v1
+      OPENAI_API_KEY: ${HERMES_API_KEY}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - open-webui:/app/backend/data
+    restart: unless-stopped
+  platform-api:
+    build: ./backend/platform-api
+    environment:
+      JWT_SECRET: ${JWT_SECRET}
+    ports:
+      - "127.0.0.1:8001:8000"
+    restart: unless-stopped
+    volumes:
+      - ./backend/platform-api/storage:/app/storage
+      - ./backend/platform-api/app/agents/dcc/rules:/app/app/agents/dcc/rules
+  dcc-filing:
+    build: ./backend/dcc-filing
+    env_file: ./backend/dcc-filing/.env
+    volumes:
+      - dcc-filing-data:/data
+    restart: unless-stopped
+volumes:
+  open-webui:
+  dcc-filing-data:

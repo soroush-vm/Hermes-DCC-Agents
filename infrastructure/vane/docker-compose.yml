@@ -1,0 +1,21 @@
+services:
+  vane:
+    image: itzcrazykns1337/vane:slim-latest
+    container_name: vane
+    restart: unless-stopped
+    environment:
+      SEARXNG_API_URL: http://searxng:8080
+    volumes:
+      - vane-data:/home/vane/data
+    ports:
+      - "127.0.0.1:3002:3000"
+    mem_limit: 1g
+    cpus: 1.0
+    networks:
+      - dana
+volumes:
+  vane-data:
+networks:
+  dana:
+    external: true
+    name: enterprise-agent-platform_default

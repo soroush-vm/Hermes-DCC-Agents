@@ -1,0 +1,36 @@
+# Three services from one image. Run it from the folder of the main docker-compose.yml (see README.md)
+x-file-tools: &file-tools
+  build: ./backend/file-tools
+  image: file-tools
+  restart: unless-stopped
+  env_file: ./backend/file-tools/.env
+  volumes:
+    - file-tools-data:/data   # shared, so the output of one service can go to the next
+
+services:
+  excel-tools:
+    <<: *file-tools
+    command: uvicorn file_tools.excel:app --host 0.0.0.0 --port 8013
+    environment:
+      PUBLIC_URL: http://${SERVER_IP:-192.168.1.185}:8013
+    ports:
+      - "8013:8013"
+
+  word-tools:
+    <<: *file-tools
+    command: uvicorn file_tools.word:app --host 0.0.0.0 --port 8014
+    environment:
+      PUBLIC_URL: http://${SERVER_IP:-192.168.1.185}:8014
+    ports:
+      - "8014:8014"
+
+  pdf-tools:
+    <<: *file-tools
+    command: uvicorn file_tools.pdf:app --host 0.0.0.0 --port 8015
+    environment:
+      PUBLIC_URL: http://${SERVER_IP:-192.168.1.185}:8015
+    ports:
+      - "8015:8015"
+
+volumes:
+  file-tools-data:

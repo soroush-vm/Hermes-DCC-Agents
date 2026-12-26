@@ -1,0 +1,31 @@
+# این‌ها را به ~/.hermes/config.yaml کاربر hermes اضافه کنید.
+# اگر کلیدی مثل platform_toolsets یا tools از قبل هست، دوباره ننویسیدش؛ فقط خط‌ها را زیر همان بگذارید.
+
+mcp_servers:
+  excel:
+    url: "http://127.0.0.1:8013/mcp"
+    headers:
+      Authorization: "Bearer ${FILE_TOOLS_KEY}"   # مقدارش در ~/.hermes/.env است
+    timeout: 300
+    tools: {resources: false, prompts: false}
+  word:
+    url: "http://127.0.0.1:8014/mcp"
+    headers:
+      Authorization: "Bearer ${FILE_TOOLS_KEY}"
+    timeout: 300
+    tools: {resources: false, prompts: false}
+  pdf:
+    url: "http://127.0.0.1:8015/mcp"
+    headers:
+      Authorization: "Bearer ${FILE_TOOLS_KEY}"
+    timeout: 300
+    tools: {resources: false, prompts: false}
+
+# قبلاً [web, no_mcp] بود. no_mcp همهٔ سرورهای MCP را می‌بندد، پس باید برداشته شود.
+platform_toolsets:
+  api_server: [web, excel, word, pdf]
+
+# بدون این، Hermes ابزارهای MCP را پشت tool_search پنهان می‌کند و مدل فقط ۶۰ حرف اول توضیح هر ابزار را می‌بیند.
+tools:
+  tool_search:
+    enabled: "off"

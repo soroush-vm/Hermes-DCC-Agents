@@ -8,3 +8,4 @@ generated/
 *.pdf
 /backend/platform-api/storage/*
 !/backend/platform-api/storage/.gitkeep
+backend/platform-api/storage/

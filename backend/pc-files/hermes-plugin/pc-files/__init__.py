@@ -2,8 +2,10 @@
 
 Why a plugin and not an MCP server like excel/word/pdf: Hermes sends the same fixed headers to an MCP
 server for every user, so the server cannot know who is asking. A plugin runs inside Hermes and can read
-the session key, which identity-test sets to "owui:<user id>" after checking the signed Open WebUI token.
-The model never sees or chooses the user.
+what identity-test attached to this request after checking the signed Open WebUI token:
+- current Hermes: "metadata": {"owui_user": "<user id>"} in the request body
+- Hermes 0.19 and older: the header X-Hermes-Session-Key: owui:<user id>
+identity-test overwrites both on every request, and the model never sees or chooses the user.
 """
 
 import json
@@ -13,20 +15,36 @@ import urllib.request
 
 from gateway.session_context import get_session_env
 
+try:
+    from gateway.session_api_turn import api_execution  # the API request that is running now
+except ImportError:  # Hermes 0.19 and older
+    api_execution = None
+
 USER_PREFIX = "owui:"
 # The bridge is on this server, so a proxy from the environment must not be used
 _opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
+def _current_user():
+    """The Open WebUI user id of the running request, or "" when identity-test did not send one."""
+    request = api_execution.get() if api_execution else None
+    user = ((request or {}).get("relay_metadata") or {}).get("owui_user")
+    if user and isinstance(user, str):
+        return user
+    # Current Hermes puts its own route here ("agent:main:..."), so this only matches on older versions
+    key = get_session_env("HERMES_SESSION_KEY", "")
+    return key[len(USER_PREFIX):] if key.startswith(USER_PREFIX) else ""
+
+
 def _post(path, **body):
     """Calls pc-bridge for the current user. Always returns the JSON text the model reads."""
-    key = get_session_env("HERMES_SESSION_KEY", "")
-    if not key.startswith(USER_PREFIX):
+    user = _current_user()
+    if not user:
         return json.dumps({"error": "هویت کاربر به Hermes نرسیده است. اتصال مدل در Open WebUI باید از identity-test رد شود "
                                     "(http://identity-test:8000/v1) و identity-test باید نسخهٔ جدید باشد."}, ensure_ascii=False)
     request = urllib.request.Request(
         os.getenv("PC_BRIDGE_URL", "http://127.0.0.1:8016").rstrip("/") + path,
-        data=json.dumps({"user": key[len(USER_PREFIX):], **body}).encode(),
+        data=json.dumps({"user": user, **body}).encode(),
         headers={"Content-Type": "application/json", "Authorization": f"Bearer {os.getenv('PC_BRIDGE_KEY', '')}"})
     try:
         with _opener.open(request, timeout=150) as response:

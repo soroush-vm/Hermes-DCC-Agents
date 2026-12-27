@@ -1,0 +1,6 @@
+.env
+tests/
+pc-app/
+hermes-plugin/
+identity-test/
+__pycache__/

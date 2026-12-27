@@ -1,0 +1,7 @@
+name: pc-files
+version: 0.1.0
+description: "Reads files from the chat user's own computer, through pc-bridge and the DanaPC program."
+provides_tools:
+  - pc_connect
+  - pc_list
+  - pc_get_file

@@ -1,0 +1,14 @@
+# Run it from the folder of the main docker-compose.yml, together with the file of file-tools (see README.md)
+services:
+  pc-bridge:
+    build: ./backend/pc-files
+    image: pc-bridge
+    restart: unless-stopped
+    env_file: ./backend/pc-files/.env
+    volumes:
+      - pc-bridge-data:/data
+    ports:
+      - "8016:8016"
+
+volumes:
+  pc-bridge-data:

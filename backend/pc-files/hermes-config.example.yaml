@@ -1,0 +1,10 @@
+# این‌ها را به ~/.hermes/config.yaml اضافه کنید.
+# اگر کلیدی مثل plugins یا platform_toolsets از قبل هست، دوباره ننویسیدش؛ فقط مقدار تازه را به همان فهرست اضافه کنید.
+
+plugins:
+  enabled:
+    - pc-files
+
+platform_toolsets:
+  # فهرست فعلی خودتان بماند؛ فقط pc_files (با زیرخط) را به آن اضافه کنید
+  api_server: [connections, image_gen, mobile_device, todo, vision, web, excel, word, pdf, pc_files]

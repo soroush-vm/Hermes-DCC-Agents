@@ -11,16 +11,16 @@ services:
     volumes:
       - open-webui:/app/backend/data
     restart: unless-stopped
-  platform-api:
-    build: ./backend/platform-api
-    environment:
-      JWT_SECRET: ${JWT_SECRET}
-    ports:
-      - "127.0.0.1:8001:8000"
-    restart: unless-stopped
-    volumes:
-      - ./backend/platform-api/storage:/app/storage
-      - ./backend/platform-api/app/agents/dcc/rules:/app/app/agents/dcc/rules
+  # platform-api:
+  #   build: ./backend/platform-api
+  #   environment:
+  #     JWT_SECRET: ${JWT_SECRET}
+  #   ports:
+  #     - "127.0.0.1:8001:8000"
+  #   restart: unless-stopped
+  #   volumes:
+  #     - ./backend/platform-api/storage:/app/storage
+  #     - ./backend/platform-api/app/agents/dcc/rules:/app/app/agents/dcc/rules
   dcc-filing:
     build: ./backend/dcc-filing
     env_file: ./backend/dcc-filing/.env
@@ -36,6 +36,13 @@ services:
       - dcc-vpis-data:/data
     ports:
       - "8011:8011"
+  vpis-search:
+    build: ./backend/vpis-search
+    container_name: vpis-search
+    restart: unless-stopped
+    env_file: ./backend/vpis-search/.env
+    ports:
+      - "8017:8017"
 volumes:
   open-webui:
   dcc-filing-data:

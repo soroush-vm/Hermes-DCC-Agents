@@ -1,0 +1,9 @@
+# Add this block under "services:" in the main docker-compose.yml (next to dcc-vpis)
+services:
+  vpis-search:
+    build: ./backend/vpis-search
+    container_name: vpis-search
+    restart: unless-stopped
+    env_file: ./backend/vpis-search/.env
+    ports:
+      - "8017:8017"

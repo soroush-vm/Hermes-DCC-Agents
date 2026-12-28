@@ -30,18 +30,18 @@ services:
     restart: unless-stopped
 
 
-  platform-api:
-    build: ./backend/platform-api
-    environment:
-      JWT_SECRET: ${JWT_SECRET}
-      DATABASE_URL: postgresql+psycopg://platform:platform@db:5432/platform
-    ports:
-      - "127.0.0.1:8001:8000"
-    restart: unless-stopped
-    depends_on:
-      - db
-    volumes:
-      - ./backend/platform-api/storage:/app/storage
-      - ./backend/platform-api/app/agents/dcc/rules:/app/app/agents/dcc/rules
+  # platform-api:
+  #   build: ./backend/platform-api
+  #   environment:
+  #     JWT_SECRET: ${JWT_SECRET}
+  #     DATABASE_URL: postgresql+psycopg://platform:platform@db:5432/platform
+  #   ports:
+  #     - "127.0.0.1:8001:8000"
+  #   restart: unless-stopped
+  #   depends_on:
+  #     - db
+  #   volumes:
+  #     - ./backend/platform-api/storage:/app/storage
+  #     - ./backend/platform-api/app/agents/dcc/rules:/app/app/agents/dcc/rules
 volumes:
   platform-db:

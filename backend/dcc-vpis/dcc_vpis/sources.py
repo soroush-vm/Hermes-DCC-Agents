@@ -3,7 +3,7 @@
 Sent (ours):   921- Transmittal & Email/AISPC-10-VPIS-DTA_PSM-TR-####/
     The transmittal Word file in that folder gives the number, the date and the document
     rows (Document No., Title, Rev., POI, Size, Sheet). The Class comes from the title
-    block of the document itself (PDF, else Word or Excel). If the Word file is missing,
+    block of the document itself (PDF, else Word, text or Excel). If the Word file is missing,
     the documents are taken from the file names (<DocNo>-<Rev>.pdf) and the date from the
     time the PDF was put there.
 Received (PSM): 921- Received/AISPC-10-VPIS-PSM_DTA-TR-####/
@@ -148,7 +148,7 @@ def read_transmittal_docx(data: bytes) -> tuple[str, str, list[dict]]:
 def _doc_files(files: list[Entry], doc_no: str, rev: str) -> list[Entry]:
     stem = f"{doc_no}-{rev}".lower()
     picked = [f for f in files if f.name.lower().rsplit(".", 1)[0] == stem]
-    order = {"pdf": 0, "docx": 1, "xlsx": 2, "xlsm": 3}
+    order = {"pdf": 0, "docx": 1, "txt": 2, "xlsx": 3, "xlsm": 4}
     return sorted((f for f in picked if f.name.rsplit(".", 1)[-1].lower() in order),
                   key=lambda f: order[f.name.rsplit(".", 1)[-1].lower()])
 
@@ -161,7 +161,8 @@ def title_block(storage: Storage, files: list[Entry], doc_no: str, rev: str) -> 
         try:
             data = storage.read_bytes(f.path)
             info = (extract.from_pdf(data) if ext == "pdf" else
-                    extract.from_docx(data) if ext == "docx" else extract.from_xlsx(data))
+                    extract.from_docx(data) if ext == "docx" else
+                    extract.from_txt(data) if ext == "txt" else extract.from_xlsx(data))
         except Exception:
             continue
         for k in ("title", "doc_class", "purpose"):
@@ -203,11 +204,7 @@ def read_sent(storage: Storage, folder: Entry, tz: str) -> Event:
         rows = [{"doc_no": d, "rev": r} for d, r in sorted(seen)]
 
     if ev.day is None:
-        pdfs = [f.mtime for f in files if f.name.lower().endswith(".pdf")]
-        stamps = pdfs or [f.mtime for f in files]
-        if stamps:
-            ev.day = _local_day(min(stamps), tz)
-            ev.warnings.append("تاریخ از زمان گذاشتن فایل‌ها برداشته شد.")
+        ev.warnings.append("تاریخ پیدا نشد؛ خالی می‌ماند.")
 
     for row in rows:
         line = DocLine(row["doc_no"].upper(), row.get("rev", "").upper(), row.get("title", ""), row.get("poi", ""))
@@ -270,9 +267,8 @@ def read_received(storage: Storage, folder: Entry, tz: str) -> Event:
             if not only.code:
                 only.code = naming.code_label(codes.pop())
 
-    if ev.day is None and files:
-        ev.day = _local_day(min(f.mtime for f in files), tz)
-        ev.warnings.append("تاریخ از زمان گذاشتن فایل‌ها برداشته شد.")
+    if ev.day is None:
+        ev.warnings.append("تاریخ پیدا نشد؛ خالی می‌ماند.")
     ev.docs = sorted(docs.values(), key=lambda d: d.doc_no)
     if not ev.docs:
         ev.warnings.append("در نام فایل‌ها و ترنسمیتال PSM شماره مدرکی پیدا نشد.")

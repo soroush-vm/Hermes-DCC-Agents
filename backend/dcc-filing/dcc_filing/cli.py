@@ -1,7 +1,9 @@
 """Command line:
     dcc-filing check                  test the connection to the file share
     dcc-filing list ours|vendor
-    dcc-filing plan ours|vendor [--doc DOCNO] [--allow-duplicate]
+    dcc-filing plan ours                 the numbered list, to pick from
+    dcc-filing plan ours 1 3 | all [--separate | --together] [--allow-duplicate]
+    dcc-filing plan vendor
     dcc-filing apply PLAN_ID
 """
 
@@ -22,7 +24,13 @@ def main(argv=None) -> int:
     sub.add_parser("check")
     pl = sub.add_parser("list"); pl.add_argument("source", choices=["ours", "vendor"])
     pp = sub.add_parser("plan"); pp.add_argument("source", choices=["ours", "vendor"])
-    pp.add_argument("--doc"); pp.add_argument("--allow-duplicate", action="store_true")
+    pp.add_argument("select", nargs="*", help="شماره‌ها از فهرست، شماره مدرک، یا all")
+    how = pp.add_mutually_exclusive_group()
+    how.add_argument("--separate", dest="together", action="store_false", default=None,
+                     help="هر مدرک یک ترنسمیتال جدا")
+    how.add_argument("--together", dest="together", action="store_true", default=None,
+                     help="همه در یک ترنسمیتال")
+    pp.add_argument("--allow-duplicate", action="store_true")
     pa = sub.add_parser("apply"); pa.add_argument("plan_id")
     pa.add_argument("--yes", action="store_true", help="بدون پرسش")
     args = p.parse_args(argv)
@@ -38,13 +46,20 @@ def main(argv=None) -> int:
         return 0
 
     if args.cmd == "list":
-        folder = s.folder_ours_inputs if args.source == "ours" else s.folder_vendor_inputs
-        for e in walk_files(st, folder):
+        if args.source == "ours":
+            print(planner.list_ours(st, s)["summary"])
+            return 0
+        for e in walk_files(st, s.folder_vendor_inputs):
             print(f"{e.size:>12}  {e.path}")
         return 0
 
+    if args.cmd == "plan" and args.source == "ours" and not args.select:
+        print(planner.list_ours(st, s)["summary"])
+        print("\nمثال: dcc-filing plan ours 1 3")
+        return 0
+
     if args.cmd == "plan":
-        plan = (planner.plan_ours(st, s, args.doc, args.allow_duplicate)
+        plan = (planner.plan_ours(st, s, args.select, args.allow_duplicate, args.together)
                 if args.source == "ours" else planner.plan_vendor(st, s))
         planner.save_plan(plan, s)
         print(plan.summary_fa())

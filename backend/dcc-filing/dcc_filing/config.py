@@ -36,6 +36,10 @@ class Settings(BaseSettings):
     # Next number = max(highest existing number, tr_start - 1) + 1
     tr_start: int = 1
 
+    # True: all documents picked together go in one new transmittal.
+    # False: each document gets its own transmittal. Either can be asked for in the chat.
+    one_transmittal: bool = True
+
     # Transmittal template in 00-BASICS. If this file is missing, the first .docx in
     # 00-BASICS whose name has "transmittal" or "TR-0000" in it is used.
     tr_template: str = "AISPC-10-VPIS-DTA_PSM-TR-0000.docx"

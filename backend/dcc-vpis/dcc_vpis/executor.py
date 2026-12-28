@@ -2,7 +2,8 @@
 
 1. the Excel must be the same file the plan was made from (same SHA-256), and not open in Excel;
 2. a copy of it is written to _BACKUP/VPIS/<name>_<time>.xlsx first;
-3. only the cells in the plan are written (xlsx_patch), and the result is read back and checked;
+3. only the cells in the plan are written (xlsx_patch), columns are made wide enough for their
+   text (autofit), and the result is read back and checked;
 4. every changed cell is logged in _LOG/vpis-log.csv.
 """
 
@@ -15,8 +16,9 @@ from datetime import datetime, timedelta, timezone
 
 import openpyxl
 
-from . import xlsx_patch
+from . import autofit, xlsx_patch
 from .config import Settings
+from .master import Master
 from .planner import Plan, lock_files, save_plan
 from .storage import Storage, join
 
@@ -60,22 +62,50 @@ def _verify(patched: bytes, plan: Plan) -> None:
         raise RuntimeError(f"خانه {ref} درست نوشته نشد ({got!r} به جای {want!r}).")
 
 
+def fit_columns(data: bytes, sheet: str, added: set[int] = frozenset()) -> bytes:
+    """No text of ours on two lines, and no tracking column of ours hidden (column U, where
+    Doc. Rev. goes, is hidden in the client's blank form)."""
+    m = Master(data, sheet)
+    return autofit.fit(data, sheet, m.texts_to_fit(), show=set(added) | {m.col("rev")} - {None})
+
+
+def _backup(storage: Storage, s: Settings, master: str, data: bytes) -> str:
+    stem, _, ext = master.rsplit("/", 1)[-1].rpartition(".")
+    path = join(s.folder_backup, f"{stem}_{datetime.now().strftime('%Y%m%d-%H%M%S-%f')[:-3]}.{ext}")
+    try:
+        storage.write_new(path, data)
+    except Exception as exc:
+        raise PlanError(f"نسخه پشتیبان ساخته نشد ({exc}); اکسل دست نخورد.")
+    return path
+
+
+def refit(storage: Storage, s: Settings) -> str:
+    """Fixes the column widths of the working file as it is now; no value is changed.
+    Returns the backup path, or "" if there was nothing to do."""
+    if not storage.exists(s.vpis_master):
+        raise PlanError(f"فایل {s.vpis_master} هنوز ساخته نشده است.")
+    if any(storage.exists(lock) for lock in lock_files(s.vpis_master)):
+        raise PlanError("اکسل VPIS الان در Excel باز است. اول آن را ببند.")
+    data = storage.read_bytes(s.vpis_master)
+    fitted = fit_columns(data, s.vpis_sheet)
+    if fitted == data:
+        return ""
+    backup = _backup(storage, s, s.vpis_master, data)
+    storage.write_over(s.vpis_master, fitted)
+    return backup
+
+
 def apply(plan: Plan, storage: Storage, s: Settings, user: str = "chat") -> Plan:
     data = check(plan, storage, s)
     changes = {(c["row"], c["col"]): c["new"] for c in plan.changes()}
     patched = data if not changes else xlsx_patch.patch(data, plan.sheet, changes, header_row=plan.header_row or None,
                                 extend_cols=sorted({c["col"] for c in plan.header_changes}) or None)
+    patched = fit_columns(patched, plan.sheet, {c["col"] for c in plan.header_changes})
     _verify(patched, plan)
 
     backup = ""
     if not plan.create:
-        name = plan.master.rsplit("/", 1)[-1]
-        stem, _, ext = name.rpartition(".")
-        backup = join(s.folder_backup, f"{stem}_{datetime.now().strftime('%Y%m%d-%H%M%S')}.{ext}")
-        try:
-            storage.write_new(backup, data)
-        except Exception as exc:
-            raise PlanError(f"نسخه پشتیبان ساخته نشد ({exc}); اکسل دست نخورد.")
+        backup = _backup(storage, s, plan.master, data)
 
     try:
         if plan.create:

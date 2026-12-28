@@ -1,6 +1,6 @@
 """Builds a VPIS update plan. Nothing is written here.
 
-For every transmittal folder that is not in the Excel yet:
+For every document of a transmittal folder that does not have that transmittal in its row yet:
 
 Sent (DTA_PSM-TR) - per document in it:
     row found by DOCUMENT NO.; if the document is new, it goes in the first empty row after
@@ -126,8 +126,14 @@ def lock_files(master: str) -> list[str]:
     return [join(folder, "~$" + name), join(folder, "~$" + name[2:])]
 
 
-def _events(storage: Storage, s: Settings, source: str, tr: str | None, recorded: set[str], plan: Plan):
+def _doc_numbers(storage: Storage, folder) -> set[str]:
+    """Document numbers in the file names of a transmittal folder (nothing is opened)."""
+    return {x.upper() for e in storage.scandir(folder.path) for x in naming.DOC_RE.findall(e.name)}
+
+
+def _events(storage: Storage, s: Settings, source: str, tr: str | None, m: Master, plan: Plan):
     wanted = naming.normalize_tr(tr) if tr else None
+    recorded = m.recorded_trs()
     out = []
     kinds = []
     if source in ("all", "sent"):
@@ -146,17 +152,24 @@ def _events(storage: Storage, s: Settings, source: str, tr: str | None, recorded
                 continue
             if not wanted and n < start:
                 continue
-            if name in recorded:
+            # A transmittal can hold several documents: it is done only when each has its row
+            done = m.recorded_docs(name) if name in recorded else set()
+            if name in recorded and (not done or not _doc_numbers(storage, e) - done):
                 plan.already += 1
                 continue
             try:
-                out.append(reader(storage, e, s.timezone))
+                ev = reader(storage, e, s.timezone)
+                ev.docs = [d for d in ev.docs if d.doc_no not in done]
+                if done and not ev.docs:
+                    plan.already += 1
+                else:
+                    out.append(ev)
             except Exception as exc:
                 plan.problems.append({"where": e.path, "reason": f"پوشه خوانده نشد ({exc})."})
     if wanted and not out and not plan.already:
         plan.problems.append({"where": wanted, "reason": "پوشه‌ای با این شماره پیدا نشد."})
     # oldest first, ours before theirs on the same day
-    out.sort(key=lambda ev: (ev.day.isoformat() if ev.day else "9999", ev.kind != "sent", ev.number))
+    out.sort(key=lambda ev: (ev.day.isoformat() if ev.day else "0000" if ev.kind == "sent" else "9999", ev.kind != "sent", ev.number))
     return out
 
 
@@ -185,7 +198,7 @@ def plan_update(storage: Storage, s: Settings, source: str = "all", tr: str | No
         plan.problems.append({"where": base, "reason": str(exc)})
         return plan
     plan.header_row = m.layout.header_row
-    events = _events(storage, s, source, tr, m.recorded_trs(), plan)
+    events = _events(storage, s, source, tr, m, plan)
     if events and m.missing_columns():
         # the client's blank VPIS: add the tracking columns after the last header
         m.ensure_columns(plan.header_changes)

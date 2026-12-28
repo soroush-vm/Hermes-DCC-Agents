@@ -2,6 +2,7 @@
     dcc-vpis check                         connection, folders and the master Excel
     dcc-vpis plan [all|sent|received] [--tr TR]
     dcc-vpis apply PLAN_ID [--yes]
+    dcc-vpis fit                           widen the columns of the present Excel (values stay)
     dcc-vpis doc DOCNO                     status of one document in the Excel
 """
 
@@ -27,6 +28,7 @@ def main(argv=None) -> int:
     pp.add_argument("--tr")
     pa = sub.add_parser("apply"); pa.add_argument("plan_id")
     pa.add_argument("--yes", action="store_true", help="بدون پرسش")
+    sub.add_parser("fit")
     pd = sub.add_parser("doc"); pd.add_argument("doc_no")
     args = p.parse_args(argv)
 
@@ -75,6 +77,16 @@ def main(argv=None) -> int:
             return 2
         print(executor.result_fa(plan))
         return 0 if plan.status == "applied" else 3
+
+    if args.cmd == "fit":
+        try:
+            backup = executor.refit(st, s)
+        except executor.PlanError as exc:
+            print(exc)
+            return 2
+        print(f"عرض ستون‌های {s.vpis_master} درست شد. نسخه پشتیبان: {backup}" if backup
+              else "عرض ستون‌ها از قبل درست بود؛ چیزی عوض نشد.")
+        return 0
 
     if args.cmd == "doc":
         path = planner.find_master(st, s)

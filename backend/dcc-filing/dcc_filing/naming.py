@@ -25,6 +25,9 @@ TR_OUT_RE = re.compile(r"AISPC-10-VPIS-DTA[_/]PSM-TR-(\d{4})", re.IGNORECASE)
 TR_IN_RE = re.compile(r"AISPC-10-VPIS-PSM[_/]DTA-TR-(\d{4})", re.IGNORECASE)
 DOC_FOLDER_RE = re.compile(rf"^(?P<doc>{DOC_NO})-(?P<rev>{REV})$", re.IGNORECASE)
 
+# The document itself, best first. Each <DocNo>-<Rev> needs at least one of these.
+MAIN_EXT = ("pdf", "docx", "txt")
+
 IGNORED_NAMES = {"thumbs.db", "desktop.ini", ".ds_store"}
 
 

@@ -172,6 +172,22 @@ class Master:
                     found.add(naming.normalize_tr(m))
         return found
 
+    def recorded_docs(self, tr: str) -> set[str]:
+        """Documents that already have this transmittal in one of their round trips."""
+        cols = {x for cy in self.layout.cycles for x in (cy.tr, cy.comment)}
+        rows = {r for (r, c), v in self.cells.items() if c in cols and isinstance(v, str)
+                and tr in {naming.normalize_tr(m) for m in naming.TR_ANY_RE.findall(v)}}
+        return {doc for doc, r in self.doc_rows.items() if r in rows}
+
+    def texts_to_fit(self) -> dict[tuple[int, int], object]:
+        """Cells this service fills, for every VP document: they must be readable on one line."""
+        names = ("doc_no", "title", "discipline", "class", "poi_first", "poi_final", "b_rev", "rev",
+                 "direction", "status")
+        cols = [self.col(n) for n in names if self.col(n)]
+        cols += [x for cy in self.layout.cycles for x in (cy.tr, cy.tr_date, cy.comment, cy.comment_date, cy.code)]
+        rows = [r for doc, r in self.doc_rows.items() if naming.DOC_RE.fullmatch(doc)]
+        return {(r, c): self.get(r, c) for r in rows for c in cols if not _empty(self.get(r, c))}
+
     def last_used_cycle(self, row: int) -> int:
         last = -1
         for i, cy in enumerate(self.layout.cycles):

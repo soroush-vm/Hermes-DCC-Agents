@@ -127,8 +127,9 @@ def result_fa(plan: Plan) -> str:
         lines.append(f"انجام شد: {len(moved)} مورد جابه‌جا شد.")
     else:
         lines.append(f"متوقف شد بعد از {len(moved)} مورد. خطا: {plan.result.get('error')}")
-    for g in plan.groups:
-        lines.append(f"- {g['tr']} → {g['dst']}")
+    for tr, dst in dict.fromkeys((g["tr"], g["dst"]) for g in plan.groups):
+        docs = "، ".join(g["key"] for g in plan.groups if g["tr"] == tr and "key" in g)
+        lines.append(f"- {tr} → {dst}" + (f" ({docs})" if docs else ""))
     for r in plan.result.get("renamed", []):
         lines.append(f"- هم‌نام وجود داشت، با نام {r['actual']} ذخیره شد.")
     if plan.result.get("log_error"):

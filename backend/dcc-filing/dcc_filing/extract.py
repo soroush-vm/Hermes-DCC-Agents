@@ -1,4 +1,4 @@
-"""Reads the title block of a document (PDF first, then the native Excel file).
+"""Reads the title block of a document (PDF, Word, plain text or Excel).
 
 What we take from it, for the transmittal (and later for the VPIS Excel):
     doc_no, rev  from the row  AISPC 10 910 VP DTA PM 0043 SCH 0001 A1
@@ -16,6 +16,7 @@ import re
 import shutil
 import subprocess
 from dataclasses import asdict, dataclass
+from datetime import date
 
 PURPOSE_TO_POI = {
     "ISSUED FOR APPROVAL": "IFA",
@@ -39,10 +40,30 @@ class DocInfo:
     doc_class: str = ""
     purpose: str = ""
     size: str = ""
+    date: str = ""  # Gregorian, YYYY-MM-DD
     source: str = ""  # which file the info came from
 
     def to_dict(self) -> dict:
         return asdict(self)
+
+
+def parse_date(text) -> str:
+    """1403/12/13 -> 2025-03-03 (a Gregorian date stays as it is); "" if there is no date."""
+    m = re.search(r"(?<!\d)(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?!\d)", str(text or ""))
+    if not m:
+        return ""
+    y, mo, d = (int(x) for x in m.groups())
+    try:
+        if 1990 <= y < 2100:
+            return date(y, mo, d).isoformat()
+        if not (1300 <= y < 1500 and 1 <= mo <= 12 and 1 <= d <= (31 if mo < 7 else 30)):
+            return ""
+        n = y + 1595
+        days = 365 * n + n // 33 * 8 + (n % 33 + 3) // 4 + d
+        days += (mo - 1) * 31 if mo < 7 else (mo - 7) * 30 + 186
+        return date.fromordinal(days - 356033).isoformat()
+    except ValueError:
+        return ""
 
 
 def _squash(s: str) -> str:
@@ -98,7 +119,18 @@ def parse_title_block_text(text: str) -> DocInfo:
             if m:
                 info.doc_class = m.group(1)
             break
+    if not info.doc_no:
+        # narrow header cells ("Seri" / "al"): find the number row by its own shape
+        m = re.search(r"^\s*(AISPC\s+10\s+\d{3,4}\s+VP\s+[A-Z]{2,4}\s+[A-Z]{2}\s+\d{4}\s+[A-Z]{2,3}\s+\d{4})"
+                      r"\s+([A-Z]\d)\b(?:.*Class\s*:\s*(\w+))?", text, re.IGNORECASE | re.MULTILINE)
+        if m:
+            info.doc_no = "-".join(m.group(1).split()).upper()
+            info.rev = m.group(2).upper()
+            info.doc_class = info.doc_class or m.group(3) or ""
     if info.rev:
+        m = re.search(rf"^\s*{re.escape(info.rev)}\s+(\d{{4}}[-/.]\d{{1,2}}[-/.]\d{{1,2}})", text, re.MULTILINE)
+        if m:
+            info.date = parse_date(m.group(1))
         m = re.search(rf"^\s*{re.escape(info.rev)}\s+\S+\s+((?:ISSUED?\s+)?FOR\s+[A-Z]+(?:\s[A-Z]+)?|FINAL ISSUE|AS BUILT)",
                       text, re.IGNORECASE | re.MULTILINE)
         if m:
@@ -150,6 +182,71 @@ def from_xlsx(data: bytes) -> DocInfo:
     return info
 
 
+TEXT_LABELS = {
+    "documentno": "doc_no", "docno": "doc_no", "documentnumber": "doc_no",
+    "documenttitle": "title", "title": "title",
+    "rev": "rev", "revision": "rev",
+    "class": "doc_class",
+    "purposeofissue": "purpose", "purpose": "purpose", "poi": "purpose",
+    "sheet": "sheets", "sheets": "sheets", "pages": "sheets",
+    "size": "size",
+    "date": "date", "issuedate": "date",
+}
+
+
+def from_txt(data: bytes) -> DocInfo:
+    """A plain text file: either the title block as text, or lines like
+        Title: BASIS OF DESIGN
+        Class: 2A
+        POI: IFA
+    A "Label: value" line wins over the title block."""
+    if data[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        text = data.decode("utf-16", "replace")
+    else:
+        try:
+            text = data.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            text = data.decode("cp1256", "replace")  # Notepad on a Persian Windows
+    info = parse_title_block_text(text)
+    seen = set()
+    for line in text.splitlines()[:60]:
+        label, colon, value = line.partition(":")
+        name = TEXT_LABELS.get(re.sub(r"[^a-z]", "", label.lower()))
+        value = _squash(value)
+        if not colon or not name or not value or name in seen:
+            continue
+        seen.add(name)
+        if name == "sheets":
+            m = re.search(r"\d+", value)
+            info.sheets = int(m.group()) if m else info.sheets
+        elif name == "doc_no":
+            m = re.fullmatch(r"(.+-\d{4})(?:-([A-Z]\d))?", value.upper())
+            info.doc_no = m.group(1) if m else value.upper()
+            if m and m.group(2) and "rev" not in seen:
+                info.rev = m.group(2)
+        else:
+            setattr(info, name, value if name == "title" else value.upper())
+    info.date = parse_date(info.date)
+    info.source = "txt"
+    return info
+
+
+def _docx_pages_and_size(data: bytes, d) -> tuple[int | None, str]:
+    """Page count that Word stored at the last save, and the paper of the first section."""
+    import zipfile
+    pages, size = None, ""
+    try:
+        m = re.search(rb"<Pages>(\d+)</Pages>", zipfile.ZipFile(io.BytesIO(data)).read("docProps/app.xml"))
+        pages = int(m.group(1)) if m else None
+    except KeyError:
+        pass
+    s = d.sections[0]
+    if s.page_width and s.page_height:
+        w, h = sorted((s.page_width.pt, s.page_height.pt))
+        size = next((k for k, (a, b) in PAPER.items() if abs(w - a) < 15 and abs(h - b) < 15), "")
+    return pages, size
+
+
 def from_docx(data: bytes) -> DocInfo:
     """Title block of a native Word document (it sits in the page header)."""
     import docx
@@ -175,12 +272,17 @@ def from_docx(data: bytes) -> DocInfo:
         break
     table_lines(d.tables[:3])
     info = parse_title_block_text("\n".join(lines))
+    pages, info.size = _docx_pages_and_size(data, d)
+    if info.sheets is None:
+        info.sheets = pages
     info.source = "docx"
     return info
 
 
 def poi_from_purpose(purpose: str) -> str:
-    p = re.sub(r"\bISSUE\b", "ISSUED", purpose.upper())
+    p = re.sub(r"\bISSUE\b", "ISSUED", purpose.upper()).strip()
+    if p in PURPOSE_TO_POI.values():
+        return p
     for k in sorted(PURPOSE_TO_POI, key=len, reverse=True):
         if k in p:
             return PURPOSE_TO_POI[k]

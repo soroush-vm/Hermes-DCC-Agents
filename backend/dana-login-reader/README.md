@@ -1,12 +1,15 @@
 # DANA Login Reader
 
-ابزاری شبیه Jina برای سایت‌های login‌دار. در چت فقط لینک را می‌دهی؛ سرویس روی سرور خودت با یک مرورگر واقعی وارد سایت می‌شود، صفحه را می‌خواند و متن را برمی‌گرداند.
+خواندن سایت‌های login‌دار از داخل چت Open WebUI، با مدل `hermes-agent` یا مدل‌های دیگر. سرویس روی سرور خودت با یک مرورگر واقعی کار می‌کند و همهٔ کارمندها از یک حساب مشترک استفاده می‌کنند.
 
 ```
-مدل ← ابزار Open WebUI ← سرویس dana-login-reader روی سرور تو ← سایت
+کارمند در چت لینک صفحه را می‌فرستد
+  ├─ session هست ← متن صفحه برمی‌گردد
+  └─ session نیست یا تمام شده ← چت یک لینک ورود می‌دهد
+        ← یک نفر کپچا را می‌زند ← session برای همه ذخیره می‌شود ← «ادامه بده»
 ```
 
-رمز فقط در فایل `.env` سرور است. به چت، مدل یا Open WebUI نمی‌رسد.
+رمز فقط در فایل `.env` سرور است و به چت یا مدل نمی‌رسد.
 
 ## ۱. نصب روی سرور
 
@@ -20,12 +23,14 @@
    openssl rand -hex 32      # خروجی را جلوی READER_API_KEY بگذار
    nano .env
    ```
-3. سایت‌ها را در `config/sites.yaml` بنویس. برای شروع فقط `login_url` و `hosts` لازم است.
+3. سایت‌ها را بنویس: `cp -n config/sites.example.yaml config/sites.yaml` و بعد `nano config/sites.yaml`. برای شروع فقط `login_url` و `hosts` لازم است.
 4. اجرا کن:
    ```bash
    docker compose up -d --build
    docker compose ps         # باید healthy باشد
    ```
+
+صفحهٔ ورود روی پورت 8020 است. اگر IP سرور `192.168.1.185` نیست، `PUBLIC_URL='http://IP:8020'` را در `.env` بگذار. اگر پورت 8020 پر است، `LOGIN_PORT` را هم عوض کن و همان پورت را در `PUBLIC_URL` و تنظیم Hermes بنویس.
 
 اگر خطای `network enterprise-agent-platform_default not found` دیدی، نام شبکهٔ Open WebUI را با `docker network ls` پیدا کن و در آخر `docker-compose.yml` بگذار.
 
@@ -43,41 +48,52 @@
 ## ۲. امتحان هر سایت، قبل از چت
 
 ```bash
+docker compose exec reader python3 -m app.cli login-link portal
+```
+
+لینک را در مرورگر باز کن و وارد شو. بعد:
+
+```bash
 docker compose exec reader python3 -m app.cli check portal https://portal.example.com/orders
 ```
 
-اگر `OK` و متن درست صفحه را دیدی، آماده است. اگر `FAILED` دیدی، جدول «رفع مشکل» را ببین.
+اگر `OK` و متن خود حساب را دیدی، آماده است. سایت بدون کپچا به لینک ورود نیاز ندارد و همان `check` کافی است.
 
-## ۳. اضافه کردن به Open WebUI
+## ۳. وصل کردن به Hermes (مدل hermes-agent)
 
-1. **Workspace > Tools > +** را باز کن.
-2. نام را `DANA Login Reader` و شناسه را `dana_login_reader` بگذار.
-3. کل محتوای `openwebui/dana_login_reader.py` را جای کد پیش‌فرض بگذار و ذخیره کن.
-4. **Valves** ابزار را باز کن و مقدار `READER_API_KEY` را در `API_KEY` بگذار.
-5. در چت، مدل را انتخاب و ابزار را روشن کن. مثال: «https://portal.example.com/orders را بخوان و سفارش‌ها را در جدول بده.»
+با همان کاربری که Hermes را اجرا می‌کند:
 
-**ابزار را private نگه دار.** هر کس به آن دسترسی داشته باشد، صفحه‌ها را با حساب تو می‌خواند.
+```bash
+hermes config set LOGIN_READER_KEY <مقدار READER_API_KEY از .env>
+nano ~/.hermes/config.yaml          # طبق hermes-config.example.yaml
+hermes mcp test login_reader        # باید «Tools discovered: 1» بدهد
+hermes gateway restart
+```
 
-## ورود دستی (سایت با کپچا یا کد پیامکی)
+اگر سایت تازه‌ای به `sites.yaml` اضافه کردی، بعد از بالا آمدن سرویس دوباره `hermes gateway restart` بزن، چون فهرست سایت‌ها در توضیح ابزار است.
 
-ابزار کپچا را دور نمی‌زند. یک بار خودت وارد می‌شوی و سرویس تا تمام شدن session از آن استفاده می‌کند.
+## ۴. وصل کردن به مدل‌های دیگر (مثل DeepSeek)
 
-1. در `sites.yaml` برای آن سایت `manual_login: true` بگذار و `docker compose up -d --force-recreate` را بزن.
-2. روی کامپیوتر خودت (Python و Chrome لازم است):
-   ```bash
-   pip install playwright==1.66.1
-   python pc/manual_login.py portal https://portal.example.com/login
-   ```
-   در پنجرهٔ بازشده وارد شو، بعد در ترمینال Enter بزن. فایل `portal.session.json` ساخته می‌شود.
-3. فایل را به سرور ببر و وارد کن:
-   ```bash
-   docker compose exec -T reader python3 -m app.cli import-session portal < portal.session.json
-   ```
-4. فایل را از هر دو جا پاک کن. این فایل مثل رمز است.
+فقط اگر از مدلی غیر از `hermes-agent` استفاده می‌کنی. ابزار Workspace با `hermes-agent` کار نمی‌کند.
 
-بعضی سایت‌ها session را به IP یا مرورگر وصل می‌کنند. برای آن‌ها این روش کار نمی‌کند و extension قبلی (DANA Tab Reader) مناسب است.
+1. در **Workspace > Tools > +** نام را `DANA Login Reader` و شناسه را `dana_login_reader` بگذار.
+2. کل محتوای `openwebui/dana_login_reader.py` را بگذار و ذخیره کن.
+3. در **Valves**، مقدار `READER_API_KEY` را در `API_KEY` بگذار و ابزار را در چت روشن کن.
 
-اگر سایت کد Google Authenticator می‌خواهد، ورود دستی لازم نیست: secret آن را در `PORTAL_TOTP_SECRET` بگذار.
+## ورود با کپچا یا کد پیامکی
+
+ابزار کپچا را حل نمی‌کند؛ آدم می‌زند. وقتی ورود لازم باشد، چت لینک می‌دهد:
+
+1. لینک را باز کن. تصویر زندهٔ مرورگر سرور را می‌بینی.
+2. اگر نام کاربری و رمز در `.env` باشد، از قبل پر شده و رمز پوشیده است. فقط کد را در کادر بزرگ بالای تصویر بنویس و **ورود** را بزن. پیام خطای سایت همان بالا نشان داده می‌شود.
+3. وقتی حساب را دیدی، **وارد شدم** را بزن. اگر `logged_in_selector` درست باشد، صفحه خودش تمام می‌شود.
+4. به چت برگرد و بنویس «ادامه بده».
+
+لینک ۱۵ دقیقه اعتبار دارد و هر کس آن را داشته باشد می‌تواند در آن صفحه کار کند، پس بیرون از شرکت نفرست. اگر دو نفر هم‌زمان درخواست بدهند، هر دو همان یک صفحه را می‌گیرند.
+
+رمز را در `.env` بگذار تا کارمندها لازم نباشد آن را بدانند. صفحهٔ ورود داخل شبکهٔ شرکت با `http` است، پس چیزی که در آن تایپ شود رمزنگاری نمی‌شود.
+
+اگر سایت کد Google Authenticator می‌خواهد، secret آن را در `PORTAL_TOTP_SECRET` بگذار تا ورود خودکار شود.
 
 ## رفع مشکل
 
@@ -89,7 +105,10 @@ docker compose exec reader python3 -m app.cli check portal https://portal.exampl
 | `login_not_kept` | حساب به آن صفحه دسترسی ندارد، یا `logged_in_selector` درست نیست |
 | `login_host_not_allowed` | فرم روی آدرس دیگری است. اگر آن را می‌شناسی، به `login_hosts` اضافه کن |
 | `left_site` | آدرس مقصد را، اگر مال همان سایت است، به `hosts` اضافه کن |
-| `captcha`، `otp_needed` | بخش «ورود دستی» |
+| `captcha`، `otp_needed`، `manual_login_needed` | با `login-link` یک بار وارد شو |
+| `page_error` | آدرس اشتباه است، یا session تمام شده و باید دوباره وارد شوی |
+| لینک ورود باز نمی‌شود | `docker compose ps` را ببین و `PUBLIC_URL` را از یک کامپیوتر دیگر امتحان کن |
+| بعد از ورود دوباره لینک می‌دهد | سایت session را نگه نمی‌دارد. خروجی `check` و log را ببین |
 | `OK` ولی متن، متن کاربر مهمان است | `logged_in_selector` را بنویس، مثلاً selector دکمهٔ خروج |
 | container بالا نمی‌آید و در log کلمهٔ `sandbox` هست | سرور اجازهٔ sandbox مرورگر را نمی‌دهد. اگر فقط سایت‌های مورد اعتماد داری، `BROWSER_SANDBOX=false` را به `.env` اضافه کن |
 
@@ -98,8 +117,21 @@ log: `docker compose logs --tail 50 reader`
 ## چه کاری می‌کند و نمی‌کند
 
 - فقط آدرس‌های داخل `hosts` را باز می‌کند و رمز را فقط روی `hosts` و `login_hosts` وارد می‌کند.
-- بعد از ورود فقط می‌خواند: کلیک نمی‌کند و فرم پر نمی‌کند. لینک‌هایی که شبیه خروج یا حذف‌اند باز نمی‌شوند.
+- هر کارمندی که به Hermes دسترسی دارد، هر چیزی را که این حساب مشترک می‌بیند می‌تواند بخواند.
+- ابزار فقط می‌خواند: کلیک نمی‌کند و فرم پر نمی‌کند. ولی کسی که لینک ورود را باز کرده، تا زدن «وارد شدم» می‌تواند در سایت کلیک کند. لینک‌هایی که شبیه خروج یا حذف‌اند باز نمی‌شوند.
 - متن صفحه به ارائه‌دهندهٔ مدل فرستاده و در تاریخچهٔ چت ذخیره می‌شود.
 - PDF، عکس و canvas را نمی‌خواند.
 - session سایت‌ها رمزنگاری‌نشده در volume داکر می‌ماند. حذف: `python3 -m app.cli forget portal` و بعد restart.
 - ورود خودکار در بعضی سایت‌ها خلاف قوانین است و ممکن است حساب را ببندند. قوانین سایت را ببین.
+
+## به‌روزرسانی از نسخهٔ ۱.۰
+
+`.env` و `config/sites.yaml` دست نمی‌خورند. فایل zip را به `~/enterprise-agent-platform/backend/` ببر و آنجا بزن:
+
+```bash
+python3 -m zipfile -e dana-login-reader-1.1.1.zip .
+cd dana-login-reader
+docker compose up -d --build
+```
+
+پوشهٔ `pc/` و فایل `session.json` دیگر لازم نیستند.

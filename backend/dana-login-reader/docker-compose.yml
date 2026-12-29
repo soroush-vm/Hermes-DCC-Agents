@@ -7,11 +7,15 @@ services:
     init: true
     env_file: .env
     environment:
+      # The address that employees' browsers use for the login page.
+      PUBLIC_URL: ${PUBLIC_URL:-http://192.168.1.185:8020}
       BROWSER_SANDBOX: ${BROWSER_SANDBOX:-true}
     volumes:
       - ./config:/config:ro
       - reader-data:/data
-    # No "ports": only containers on the Open WebUI network can reach this service.
+    # For the login page. Reading needs READER_API_KEY; the login page needs the secret link from the chat.
+    ports:
+      - "${LOGIN_PORT:-8020}:8020"
     networks:
       - dana
     security_opt:

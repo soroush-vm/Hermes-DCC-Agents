@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ورود به سایت</title>
+<style>
+  body { margin: 0; padding: 16px; font: 16px/1.8 Tahoma, sans-serif; background: #f2f4f7; color: #1d2939; }
+  main { max-width: 1440px; margin: auto; }
+  h1 { font-size: 20px; margin: 0; }
+  p { margin: 4px 0 12px; }
+  #bar { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+  button { font: inherit; padding: 6px 18px; border-radius: 8px; border: 1px solid #98a2b3; background: #fff; cursor: pointer; }
+  button.main { background: #175cd3; border-color: #175cd3; color: #fff; }
+  #message { background: #fef0c7; border-radius: 8px; padding: 8px 12px; margin-bottom: 12px; }
+  #message:empty { display: none; }
+  #screen { position: relative; direction: ltr; aspect-ratio: 1440 / 900; background: #fff; border: 2px solid #98a2b3; border-radius: 8px; overflow: hidden; }
+  #frame { overflow: auto; }
+  #frame.large #screen { width: 1440px; }
+  #code { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; background: #fff; border: 1px solid #98a2b3; border-radius: 8px; padding: 12px; margin-bottom: 12px; }
+  #code[hidden], #bar[hidden] { display: none; }
+  #code img { height: 84px; max-width: 100%; border-radius: 4px; }
+  #code input { font: 28px/1.4 monospace; width: 9em; padding: 4px 10px; direction: ltr; text-align: center; border: 2px solid #175cd3; border-radius: 8px; }
+  #screen:focus-within { border-color: #175cd3; }
+  #screen img { width: 100%; height: 100%; display: block; }
+  #keys { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; border: 0; padding: 0; resize: none; cursor: default; font-size: 16px; }
+</style>
+<main>
+  <h1 id="title">ورود به سایت</h1>
+  <p id="help">در حال باز کردن سایت…</p>
+  <div id="bar" hidden>
+    <button class="main" id="done">وارد شدم</button>
+    <button id="reload">شروع دوباره</button>
+    <button id="large">بزرگ‌نمایی</button>
+  </div>
+  <div id="message" role="status"></div>
+  <form id="code" hidden>
+    <label for="digits">کد امنیتی:</label>
+    <img id="picture" alt="تصویر کد امنیتی" hidden>
+    <input id="digits" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="30">
+    <button class="main">ورود</button>
+  </form>
+  <div id="frame"><div id="screen" hidden>
+    <img id="view" alt="صفحهٔ ورود سایت">
+    <textarea id="keys" aria-label="نوشتن در صفحهٔ سایت" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
+  </div></div>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const base = location.pathname.replace(/\/$/, "");
+const post = (path, body) =>
+  fetch(base + path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
+let over = false, queue = [], sending = false;
+
+function end(title, text) {
+  over = true;
+  $("title").textContent = title;
+  $("help").textContent = text;
+  $("bar").hidden = $("screen").hidden = $("code").hidden = true;
+  $("message").textContent = "";
+}
+function show(result) {
+  if (result.state === "done") return end("وارد شدی ✓", "این صفحه را ببند، به چت برگرد و بنویس: ادامه بده");
+  if (result.state === "closed") return end("این لینک تمام شده", "به چت برگرد و دوباره درخواستت را بفرست تا لینک تازه بگیری.");
+  $("bar").hidden = false;
+  if (result.message !== undefined) $("message").textContent = result.message;
+  if (result.image) {
+    $("screen").hidden = false;
+    $("view").src = "data:image/jpeg;base64," + result.image;
+    const first = $("code").hidden && result.code;
+    $("code").hidden = !result.code;
+    if (first && result.filled) $("digits").focus();
+    $("picture").hidden = !result.code_image;
+    if (result.code_image) $("picture").src = "data:image/png;base64," + result.code_image;
+    $("help").textContent = result.filled && result.code
+      ? "نام کاربری و رمز پر شده‌اند. فقط کد را در کادر زیر بنویس و «ورود» را بزن. وقتی حساب را دیدی، «وارد شدم» را بزن."
+      : "روی تصویر کلیک کن و مثل همیشه وارد سایت شو. وقتی حساب را دیدی، «وارد شدم» را بزن.";
+  }
+}
+async function look() {
+  let wait = 350;
+  try {
+    const answer = await fetch(base + "/look", { method: "POST" });
+    if (!answer.ok) throw new Error(answer.status);
+    show(await answer.json());
+  } catch {
+    $("message").textContent = "ارتباط با سرور قطع شد. دوباره تلاش می‌شود…";
+    wait = 3000;
+  }
+  if (!over) setTimeout(look, document.hidden ? 3000 : wait);
+}
+async function send(event) {
+  queue.push(event);
+  if (sending) return;
+  sending = true;
+  while (queue.length && !over) {
+    const events = queue.splice(0, 50);
+    try { await post("/act", { events }); } catch { /* look() reports a lost connection */ }
+  }
+  sending = false;
+}
+const keys = $("keys");
+const NAMED = ["Enter", "Tab", "Backspace", "Delete", "Escape", "Home", "End", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"];
+keys.addEventListener("click", (e) => {
+  const box = keys.getBoundingClientRect();
+  send({ type: "click", x: (e.clientX - box.left) / box.width, y: (e.clientY - box.top) / box.height });
+});
+keys.addEventListener("keydown", (e) => {
+  if (e.isComposing) return;
+  let key = NAMED.includes(e.key) ? e.key : "";
+  if (key === "Tab" && e.shiftKey) key = "Shift+Tab";
+  if ((e.ctrlKey || e.metaKey) && e.code === "KeyA") key = "Control+A";
+  if (!key) return;
+  e.preventDefault();
+  send({ type: "key", text: key });
+});
+const typed = () => { if (keys.value) send({ type: "text", text: keys.value }); keys.value = ""; };
+keys.addEventListener("input", (e) => { if (!e.isComposing) typed(); });
+keys.addEventListener("compositionend", typed);
+keys.addEventListener("wheel", (e) => { e.preventDefault(); send({ type: "wheel", y: e.deltaY }); }, { passive: false });
+$("code").onsubmit = async (e) => {
+  e.preventDefault();
+  const code = $("digits").value.trim();
+  if (!code) return;
+  $("digits").value = "";
+  $("message").textContent = "در حال ورود…";
+  try { await post("/code", { code }); } catch {}
+};
+$("large").onclick = () => $("frame").classList.toggle("large");
+$("done").onclick = async () => { try { show(await (await post("/confirm")).json()); } catch {} };
+$("reload").onclick = () => { $("message").textContent = "در حال باز کردن دوباره…"; post("/reload").catch(() => {}); };
+look();
+</script>
+</html>

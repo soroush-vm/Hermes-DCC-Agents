@@ -104,6 +104,11 @@ class Site(BaseModel):
     def state_file(self) -> Path:
         return DATA_DIR / f"{self.name}.session.json"
 
+    @property
+    def extra_file(self) -> Path:
+        """What Playwright's own state file cannot hold: sessionStorage and the person's confirmation."""
+        return DATA_DIR / f"{self.name}.extra.json"
+
 
 def load_sites() -> dict[str, Site]:
     raw = yaml.safe_load(CONFIG_FILE.read_text(encoding="utf-8")) or {}

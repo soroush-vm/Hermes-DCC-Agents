@@ -11,7 +11,9 @@ Connections are kept in memory, so run it with one worker (the Dockerfile does).
 from __future__ import annotations
 
 import asyncio
+import base64
 import hashlib
+import io
 import logging
 import secrets
 import sqlite3
@@ -22,10 +24,13 @@ from urllib.parse import unquote
 
 import httpx
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from PIL import Image, ImageOps
+from pillow_heif import register_heif_opener
 from pydantic import BaseModel, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 log = logging.getLogger("uvicorn.error")
+register_heif_opener()  # the photos of phones (.heic)
 
 
 class Settings(BaseSettings):
@@ -43,6 +48,9 @@ class Settings(BaseSettings):
 
 
 settings = Settings()
+# Pictures that file-tools does not take; they are stored there as PNG
+OTHER_IMAGES = {".gif", ".bmp", ".tif", ".tiff", ".webp", ".heic", ".heif", ".avif", ".jfif"}
+IMAGES = {".png", ".jpg", ".jpeg"} | OTHER_IMAGES
 app = FastAPI(title="pc-bridge", version="0.1.0")
 
 
@@ -53,6 +61,7 @@ class Job:
     kind: str
     args: dict
     done: asyncio.Future
+    for_model: bool = False                        # a picture the model wants to see, not a file for file-tools
     id: str = field(default_factory=lambda: secrets.token_hex(16))
 
 
@@ -105,7 +114,7 @@ class CodeRequest(BaseModel):
 
 
 class CallRequest(CodeRequest):
-    kind: str = Field(pattern="^(list|get)$")
+    kind: str = Field(pattern="^(list|get|image)$")
     args: dict = {}
 
 
@@ -138,7 +147,10 @@ async def call(req: CallRequest):
     # A PC that is busy with a job does not poll, so unfinished jobs also count as online
     if not pc.jobs and time.time() - pc.last_seen > settings.poll_seconds + 15:
         raise offline
-    job = Job(req.kind, req.args, asyncio.get_running_loop().create_future())
+    see = req.kind == "image"  # for the PC this is the same as "get"
+    if see and Path(str(req.args.get("path") or "").strip().strip("\"'")).suffix.lower() not in IMAGES:
+        raise HTTPException(422, "این فایل تصویری نیست که بشود دید. برای فایل‌های دیگر از pc_get_file استفاده کن.")
+    job = Job("get" if see else req.kind, req.args, asyncio.get_running_loop().create_future(), see)
     asked = time.time()
     pc.jobs.append(job)
     pc.wake.set()
@@ -232,6 +244,21 @@ async def job_result(job_id: str, body: dict, user: str = Depends(pc_user)):
     return {"ok": True}
 
 
+def convert(data: bytes, form: str, max_side: int = 0) -> bytes:
+    """The (first page of the) picture in another format, upright, and not larger than max_side."""
+    with Image.open(io.BytesIO(data)) as img:
+        if max_side:
+            img.draft("RGB", (max_side, max_side))  # reads a large JPEG faster
+        img = ImageOps.exif_transpose(img).convert("RGBA")
+        if max_side:
+            img.thumbnail((max_side, max_side))
+        page = Image.new("RGB", img.size, "white")  # white behind transparent parts
+        page.paste(img, mask=img.getchannel("A"))
+    out = io.BytesIO()
+    page.save(out, form, quality=88)
+    return out.getvalue()
+
+
 @app.post("/agent/jobs/{job_id}/file")
 async def job_file(job_id: str, request: Request, x_file_name: str = Header(), user: str = Depends(pc_user)):
     """The PC sends the file here; it goes on to file-tools and the chat gets the file_id."""
@@ -245,6 +272,18 @@ async def job_file(job_id: str, request: Request, x_file_name: str = Header(), u
         if len(data) > settings.max_file_mb * 1024 * 1024:
             finish(job, error=f"{name}: حجم فایل بیشتر از {settings.max_file_mb} مگابایت است.")
             raise HTTPException(413, "حجم فایل زیاد است.")
+    size_kb, source = round(len(data) / 1024), hashlib.sha256(data).hexdigest()
+    try:
+        if job.for_model:
+            small = await asyncio.to_thread(convert, bytes(data), "JPEG", 2048)
+            finish(job, {"filename": name, "size_kb": size_kb, "jpeg": base64.b64encode(small).decode()})
+            return {"ok": True}
+        if Path(name).suffix.lower() in OTHER_IMAGES:
+            data, name = await asyncio.to_thread(convert, bytes(data), "PNG"), name + ".png"
+    except Exception as exc:  # Pillow raises many kinds for a damaged or huge picture
+        log.info("picture %r: %r", name, exc)
+        finish(job, error=f"تصویر «{name}» باز نشد. شاید خراب یا خیلی بزرگ است.")
+        return {"ok": True}
     try:
         async with httpx.AsyncClient(timeout=60, trust_env=False) as client:
             r = await client.post(
@@ -252,7 +291,7 @@ async def job_file(job_id: str, request: Request, x_file_name: str = Header(), u
                 headers={"Authorization": f"Bearer {settings.file_tools_key}"},
                 files={"file": (name, bytes(data))},
                 # the same unchanged file of the same user keeps the same file_id
-                data={"source_id": f"pc:{user}:{name}:{hashlib.sha256(data).hexdigest()}"})
+                data={"source_id": f"pc:{user}:{name}:{source}"})
         r.raise_for_status()
         saved = r.json()
     except httpx.HTTPStatusError as exc:
@@ -260,6 +299,6 @@ async def job_file(job_id: str, request: Request, x_file_name: str = Header(), u
     except (httpx.HTTPError, ValueError) as exc:
         finish(job, error=f"سرویس فایل‌ها جواب نداد: {type(exc).__name__}")
     else:
-        finish(job, {"file_id": saved["file_id"], "filename": saved["filename"], "size_kb": round(len(data) / 1024)})
+        finish(job, {"file_id": saved["file_id"], "filename": saved["filename"], "size_kb": size_kb})
         log.info("user %s: file %s from PC", user, saved["file_id"])
     return {"ok": True}

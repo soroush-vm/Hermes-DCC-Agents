@@ -8,7 +8,7 @@
 |---|---|---|
 | `pc-app/dana_pc.py` | کامپیوتر هر کاربر | برنامهٔ DanaPC: فقط از پوشه‌های مجاز می‌خواند |
 | `pc_bridge.py` | سرور، پورت 8016 | درخواست هر کاربر را به کامپیوتر خودش می‌رساند |
-| `hermes-plugin/pc-files/` | داخل Hermes | سه ابزار `pc_connect`، `pc_list` و `pc_get_file` |
+| `hermes-plugin/pc-files/` | داخل Hermes | چهار ابزار `pc_connect`، `pc_list`، `pc_get_file` و `pc_see_image` |
 | `identity-test/main.py` | سرور | همان فایل فعلی شما با چند خط اضافه: شناسهٔ کاربر را به Hermes می‌دهد |
 
 ## مسیر یک درخواست
@@ -20,6 +20,13 @@
 5. DanaPC مسیر را بررسی می‌کند و فایل را می‌فرستد. pc-bridge آن را در file-tools می‌گذارد و `file_id` به چت برمی‌گردد.
 
 **چرا plugin و نه MCP؟** Hermes به سرورهای MCP برای همهٔ کاربرها یک هدر ثابت می‌فرستد، پس MCP نمی‌فهمد چه کسی پشت چت است.
+
+## تصویرها
+
+- نام png، jpg، jpeg، jfif، gif، bmp، tif، tiff، webp، heic، heif، avif و svg در فهرست و جست‌وجو می‌آید.
+- `pc_see_image` عکس را به مدل Hermes نشان می‌دهد و جواب مدل به چت برمی‌گردد. عکس تا ۲۰۴۸ پیکسل کوچک می‌شود و از فایل چندصفحه‌ای فقط صفحهٔ اول دیده می‌شود. محتوای svg خوانده نمی‌شود.
+- مدل Hermes باید ورودی تصویر داشته باشد، وگرنه ابزار پیام خطای مدل را برمی‌گرداند.
+- `pc_get_file` تصویری را که file-tools نمی‌شناسد به png تبدیل و ذخیره می‌کند تا ابزار PDF متن آن را با OCR بخواند.
 
 ## نصب روی سرور
 
@@ -43,6 +50,10 @@ cp backend/pc-files/identity-test/main.py backend/identity-test/main.py
 sudo docker compose up -d --build identity-test
 ```
 در Open WebUI، بخش Admin Settings > Connections، آدرس مدل Hermes باید `http://identity-test:8000/v1` باشد.
+
+بعد در Admin Settings > Models > hermes-agent > Advanced Params مقدار Function Calling را روی **Legacy** بگذارید. مقدار Default کافی نیست: Open WebUI ممکن است نتیجهٔ ابزارهای داخلی خودش را بعد از پیام کاربر اضافه کند و Hermes خطای `No user message found in messages` بدهد.
+
+نسخه‌های Hermes بین ۸ سپتامبر و ۱۱ اکتبر ۲۰۲۶ شناسهٔ کاربر را به ابزارها نمی‌رسانند؛ اگر نسخهٔ شما از این بازه است `hermes update` بزنید.
 
 **۳. Hermes** (با همان کاربری که Hermes را اجرا می‌کند)
 ```
@@ -75,7 +86,7 @@ python3 dana_pc.py
 ## امنیت
 
 - DanaPC فقط می‌خواند و فقط از پوشه‌های مجاز. `..`، میان‌بر به بیرون پوشه و مسیرهای شبکه‌ای بیرون از پوشه‌های مجاز رد می‌شوند. این بررسی روی خود کامپیوتر است، نه روی سرور.
-- فقط نوع فایل‌هایی که file-tools می‌شناسد خوانده یا فهرست می‌شود، تا ۵۰ مگابایت.
+- فقط سندها (xlsx، xlsm، xls، csv، docx، doc، txt، md، pdf) و تصویرها خوانده یا فهرست می‌شوند، تا ۵۰ مگابایت.
 - فهرست هر فایلی که فرستاده شده در `history.log` روی خود کامپیوتر می‌ماند: `%APPDATA%\DanaPC` یا `~/.config/danapc`.
 - هر کاربر یک کامپیوتر دارد؛ وصل کردن کامپیوتر جدید، قبلی را قطع می‌کند.
 - ارتباط مثل بقیهٔ سیستم `http` و برای شبکهٔ داخلی است. از بیرون شرکت، HTTPS یا VPN لازم است.
@@ -87,8 +98,10 @@ python3 dana_pc.py
 | پیام در چت | راه |
 |---|---|
 | هویت کاربر به Hermes نرسیده است | مرحلهٔ ۲ نصب (identity-test جدید و آدرس Connections) و کپی دوبارهٔ plugin در مرحلهٔ ۳؛ بعد `hermes gateway restart` |
+| No user message found in messages | Function Calling مدل hermes-agent در Open WebUI روی Legacy باشد (مرحلهٔ ۲ نصب) |
 | هنوز کامپیوتری وصل نشده است | کاربر باید کد بگیرد و در DanaPC وارد کند |
 | کامپیوتر آنلاین نیست | کامپیوتر روشن باشد؛ یک بار DanaPC را باز کنید و وضعیتش را ببینید |
+| مدل Hermes این تصویر را نپذیرفت | مدل Hermes ورودی تصویر ندارد یا سرویس‌دهنده‌اش آن را نمی‌پذیرد؛ مدل دیگری برای Hermes بگذارید |
 | داخل پوشه‌های مجاز نیست | در DanaPC پوشه را اضافه کنید |
 | کلید دسترسی درست نیست | مقدار `PC_BRIDGE_KEY` با `API_KEY` در `backend/pc-files/.env` یکی نیست |
 

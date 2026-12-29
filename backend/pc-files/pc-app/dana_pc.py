@@ -20,8 +20,10 @@ from urllib.parse import quote
 
 SERVER = "http://192.168.1.185:8016"  # what a new installation suggests
 WINDOWS = os.name == "nt"
-# The types file-tools accepts
-TYPES = {".xlsx", ".xlsm", ".xls", ".csv", ".docx", ".doc", ".txt", ".md", ".pdf", ".png", ".jpg", ".jpeg"}
+IMAGES = {".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tif", ".tiff", ".webp", ".heic", ".heif", ".avif", ".jfif"}
+# What the chat can read (file-tools for documents, pc-bridge for the pictures)
+TYPES = {".xlsx", ".xlsm", ".xls", ".csv", ".docx", ".doc", ".txt", ".md", ".pdf"} | IMAGES
+LISTED = TYPES | {".svg"}  # .svg: only the name, the server cannot open it
 MAX_LIST, MAX_FOUND, SEARCH_SECONDS = 200, 50, 30
 
 HOME = Path(os.environ["APPDATA"]) / "DanaPC" if WINDOWS else Path.home() / ".config" / "danapc"
@@ -152,7 +154,7 @@ def list_files(args, folders):
                 subfolders = [os.path.join(folder, d) for d in dirs]
                 dirs.clear()  # a plain list shows one level
             for name in sorted(names):
-                if visible(name) and Path(name).suffix.lower() in TYPES and all(w in plain(name) for w in words):
+                if visible(name) and Path(name).suffix.lower() in LISTED and all(w in plain(name) for w in words):
                     try:
                         found.append(describe(os.path.join(folder, name)))
                     except OSError:  # removed meanwhile, or a broken link
@@ -163,6 +165,8 @@ def list_files(args, folders):
         if more:
             break
     limit = MAX_FOUND if words else MAX_LIST
+    if len(found) > limit:  # a folder full of pictures must not push the documents out of the list
+        found.sort(key=lambda f: Path(f["path"]).suffix.lower() in IMAGES)
     out = {"files": found[:limit]}
     if not words:
         out["folders"] = subfolders[:limit]

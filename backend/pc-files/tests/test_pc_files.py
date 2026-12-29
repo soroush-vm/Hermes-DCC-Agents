@@ -1,6 +1,8 @@
 """Runs the real bridge and the real PC program together; only file-tools is a stand-in."""
 
+import base64
 import importlib.util
+import io
 import json
 import os
 import socket
@@ -14,6 +16,7 @@ import httpx
 import pytest
 import uvicorn
 from fastapi import FastAPI, File, Form, UploadFile
+from PIL import Image
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -166,6 +169,47 @@ def test_bad_files(make, server):
     for path, expect in (("big.pdf", "حجم"), ("a.exe", "پشتیبانی"), ("nope.pdf", "پیدا نشد"), ("sub", "پوشه است")):
         status, message = call(server, "mah", "get", path=str(pc.work / path))
         assert status == 422 and expect in message
+
+
+def picture(form, size=(3000, 1500)):
+    out = io.BytesIO()
+    Image.new("RGB", size, "red").save(out, form)
+    return out.getvalue()
+
+
+def test_pictures(make, server):
+    pc = make()
+    data = {"a.png": picture("PNG"), "b.JPG": picture("JPEG"), "c.webp": picture("WEBP"), "d.TIFF": picture("TIFF", (90, 40)),
+            "e.svg": b"<svg/>", "f.gif": picture("GIF"), "g.bmp": picture("BMP", (90, 40)), "h.avif": picture("AVIF"),
+            "نقشه سایت.heic": picture("HEIF")}
+    for name, content in data.items():
+        (pc.work / name).write_bytes(content)
+    (pc.work / "bad.png").write_bytes(b"x")
+    (pc.work / "a.txt").write_text("x")
+    pc.connect("mah")
+    listed = [Path(f["path"]).name for f in call(server, "mah", "list", path=str(pc.work))["files"]]
+    assert sorted(listed) == sorted([*data, "bad.png", "a.txt"])
+    assert len(call(server, "mah", "list", search="نقشه")["files"]) == 1
+    for name in data:
+        seen = call(server, "mah", "image", path=str(pc.work / name))
+        if name == "e.svg":
+            assert seen[0] == 422
+            continue
+        with Image.open(io.BytesIO(base64.b64decode(seen["jpeg"]))) as img:
+            assert img.format == "JPEG" and max(img.size) <= 2048 and img.getpixel((5, 5))[0] > 200, name
+    assert not stored                                                    # looking stores nothing
+    assert call(server, "mah", "get", path="b.JPG")["filename"] == "b.JPG"
+    assert call(server, "mah", "get", path="c.webp")["filename"] == "c.webp.png"
+    assert Image.open(io.BytesIO(list(stored.values())[-1][1])).size == (3000, 1500)
+    assert "باز نشد" in call(server, "mah", "image", path="bad.png")[1]
+    assert "تصویری نیست" in call(server, "mah", "image", path="a.txt")[1]
+    assert "مجاز نیست" in call(server, "mah", "image", path="/etc/x.png")[1]
+    for i in range(250):
+        (pc.work / f"0{i}.webp").write_bytes(b"x")
+    (pc.work / "z.docx").write_bytes(b"x")
+    listed = call(server, "mah", "list", path=str(pc.work))
+    assert len(listed["files"]) == 200 and "note" in listed
+    assert "z.docx" in [Path(f["path"]).name for f in listed["files"]]
 
 
 def test_each_user_gets_own_pc(make, server):

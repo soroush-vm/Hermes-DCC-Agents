@@ -71,13 +71,33 @@ def pc_get_file(args, **_):
     return _post("/call", kind="get", args={"path": args.get("path") or ""})
 
 
+def pc_see_image(args, llm=None, **_):
+    """The model of Hermes looks at the picture and its answer goes to the chat as text."""
+    answer = json.loads(_post("/call", kind="image", args={"path": args.get("path") or ""}))
+    if "jpeg" not in answer:
+        return json.dumps(answer, ensure_ascii=False)
+    question = args.get("question") or "این تصویر را کامل توصیف کن و متن داخلش را هم بنویس."
+    try:
+        seen = llm.complete([{"role": "user", "content": [
+            {"type": "text", "text": question},
+            {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + answer["jpeg"]}}]}],
+            timeout=120, purpose="pc_see_image").text
+    except Exception as exc:  # whatever the model server says, e.g. that it takes no pictures
+        return json.dumps({"error": f"مدل Hermes این تصویر را نپذیرفت. شاید این مدل تصویر نمی‌بیند. پیام سرور: {str(exc)[:300]}"},
+                          ensure_ascii=False)
+    if not seen.strip():
+        return json.dumps({"error": "مدل دربارهٔ این تصویر جوابی نداد."}, ensure_ascii=False)
+    return json.dumps({"filename": answer["filename"], "seen": seen}, ensure_ascii=False)
+
+
 TOOLS = [
     (pc_connect, "Gives a one-time code that connects the user's own computer to this chat. Use it when the user asks to "
                  "connect their computer, or when another pc_ tool says that no computer is connected. Tell the user to "
                  "open the DanaPC program on their computer and enter the code there.", {}, []),
     (pc_list, "Lists or searches files on the user's own computer. Without path: the folders the user has allowed. "
               "With path: the files and folders in it. With search: files whose name contains all the given words, in "
-              "the path and its subfolders, or in all allowed folders. Search when the user gives a name but no full path.",
+              "the path and its subfolders, or in all allowed folders. Search when the user gives a name but no full path. "
+              "Pictures are listed too; to find only pictures, search for the extension, e.g. 'jpg'.",
      {"path": {"type": "string", "description": r"Folder on the user's computer, e.g. D:\Projects"},
       "search": {"type": "string", "description": "Words from the file name, e.g. 'report 1403'"}}, []),
     (pc_get_file, "Reads one file from the user's own computer and returns its file_id. Give that file_id to the excel, "
@@ -85,12 +105,20 @@ TOOLS = [
                   "Only reads: nothing on the computer is changed. For a file that may have changed, call it again.",
      {"path": {"type": "string", "description": r"Full path, as the user or pc_list gave it, e.g. D:\Projects\report.docx"}},
      ["path"]),
+    (pc_see_image, "Looks at one picture (photo, scan, screenshot, drawing) on the user's own computer and answers a question "
+                   "about what is in it. Use it when the user asks what a picture shows or says. For a list of pictures by "
+                   "name use pc_list; to turn a scanned table or text into a file use pc_get_file.",
+     {"path": {"type": "string", "description": r"Full path, as the user or pc_list gave it, e.g. D:\Photos\site.jpg"},
+      "question": {"type": "string", "description": "What to find out about the picture, in the user's language"}}, ["path"]),
 ]
 
 
 def register(ctx):
+    def with_llm(args, **kw):
+        return pc_see_image(args, llm=ctx.llm)
+
     for handler, description, properties, required in TOOLS:
         ctx.register_tool(
-            name=handler.__name__, toolset="pc_files", handler=handler, description=description, emoji="💻",
+            name=handler.__name__, toolset="pc_files", handler=with_llm if handler is pc_see_image else handler, description=description, emoji="💻",
             schema={"name": handler.__name__, "description": description,
                     "parameters": {"type": "object", "properties": properties, "required": required}})

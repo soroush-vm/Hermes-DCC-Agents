@@ -210,7 +210,9 @@ def _excel(data: bytes, doc: Document) -> None:
 
 # ---------- PDF and images ----------
 
-RTL = re.compile(r"[\u0590-\u06EF\u06FA-\u08FF\uFB1D-\uFEFC]")  # Persian letters, not the digits
+# Persian letters, not the digits and the percent, decimal and thousands signs of a number
+RTL = re.compile(r"[\u0590-\u065F\u066D-\u06EF\u06FA-\u08FF\uFB1D-\uFEFC]")
+PERSIAN_NUMBERS = re.compile(r"[۰-۹][^A-Za-z]* [^A-Za-z]*[۰-۹][^A-Za-z]*")  # "۱۰ - ۲۰" is read from the right
 
 
 class _Char(NamedTuple):
@@ -256,7 +258,9 @@ def _line_text(chars, rtl: bool) -> str:
     out as 10AISPC-), so those lines are read again from where each character is on the page."""
     if not rtl:
         return "".join(c if isinstance(c, str) else c.ch for c in chars).strip()
-    placed = [c for c in chars if not isinstance(c, str)]
+    # A space without width is not on the page either; real ones are seen again as a gap
+    placed = [c for c in chars if not isinstance(c, str) and (c.ch != " " or c.right - c.left > 0.01)]
+    at = {id(c): i for i, c in enumerate(chars)}
     base = [c for c in placed if not unicodedata.combining(c.ch)]
     if not base:
         return ""
@@ -270,7 +274,12 @@ def _line_text(chars, rtl: bool) -> str:
     seq: list[tuple[str, bool]] = []  # text, is it Persian
     for n, i in enumerate(order):
         c = base[i]
-        if n and base[order[n - 1]].left - c.right > 0.15 * c.size:
+        before = base[order[n - 1]] if n else c
+        # In some fonts (B Nazanin) the digits stand far apart; two that pdfium gives together are one number.
+        # The Persian decimal sign often comes from another font, and pdfium adds a space beside it
+        together = (all(x.ch.isdigit() or x.ch in ".,/٫٬" for x in (before, c))
+                    and (abs(at[id(before)] - at[id(c)]) == 1 or before.ch in "٫٬" or c.ch in "٫٬"))
+        if n and before.left - c.right > 0.15 * c.size and not together:
             seq.append((" ", False))
         seq.append((c.ch + marks.get(i, ""), bool(RTL.match(c.ch))))
     out, run = [], []
@@ -317,7 +326,8 @@ def pdf_page(tp, grid) -> tuple[list[Table], list[str]]:
             if key is not None:
                 parts.setdefault(key, []).append(c)
         for key, chars in parts.items():
-            if text := _line_text(chars, rtl):
+            numbers = PERSIAN_NUMBERS.fullmatch("".join(c if isinstance(c, str) else c.ch for c in chars).strip())
+            if text := _line_text(chars, rtl or bool(numbers)):
                 (texts[key] if isinstance(key, int) else cells.setdefault(key, [])).append(text)
     tables = []
     for n, t in enumerate(found):

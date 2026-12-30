@@ -22,8 +22,13 @@ class Settings(BaseSettings):
     ocr_langs: str = "fas+eng"
     ocr_max_pages: int = 30
 
-    # Font of new Word files
-    word_font: str = "Arial"
+    # New Word files, and the PDFs made from them. word_font is for Persian text and numbers; B Nazanin has no
+    # Latin letters, so those get word_latin_font
+    word_font: str = "B Nazanin"
+    word_latin_font: str = "Times New Roman"
+    word_font_size: float = 13  # Persian text; headings and Latin letters keep their proportion to it
+    word_line_spacing: float = 1.3
+    word_table_line_spacing: float = 1.0
     # Seconds LibreOffice may take for one conversion
     office_timeout: int = 180
 

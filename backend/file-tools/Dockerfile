@@ -5,6 +5,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       libreoffice-writer-nogui libreoffice-calc-nogui \
       tesseract-ocr tesseract-ocr-fas fonts-noto-core fonts-liberation \
     && rm -rf /var/lib/apt/lists/*
+# B Nazanin is not in Debian: put its .ttf files in fonts/ (see README.md). Without them Noto Naskh takes its place
+COPY fonts /usr/local/share/fonts/file-tools
+RUN mv /usr/local/share/fonts/file-tools/60-b-nazanin.conf /etc/fonts/conf.d/ && fc-cache -f
 COPY pyproject.toml ./
 COPY file_tools ./file_tools
 RUN pip install --no-cache-dir .

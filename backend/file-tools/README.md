@@ -33,6 +33,12 @@ for p in 8013 8014 8015; do curl -s http://127.0.0.1:$p/health; echo; done
 ```
 اگر IP سرور `192.168.1.185` نیست، `SERVER_IP=...` را در `.env` اصلی (کنار `docker-compose.yml`) بنویسید؛ لینک‌های دانلود با آن ساخته می‌شوند.
 
+**فونت B Nazanin:** این فونت در Debian نیست. قبل از build، فایل‌های `BNAZANIN.TTF` و `BNAZNNBD.TTF` (پررنگ) را از `C:\Windows\Fonts` یک ویندوز در `backend/file-tools/fonts/` بگذارید. بررسی:
+```
+docker compose -f docker-compose.yml -f backend/file-tools/docker-compose.file-tools.yml exec pdf-tools fc-list | grep -i nazanin
+```
+بدون آن‌ها PDF با Noto Naskh ساخته می‌شود. فونت، اندازه و فاصلهٔ خطوط با `WORD_...` در `.env` عوض می‌شوند (نمونه در `.env.example`) و بعد از تغییر، `up -d` کافی است. فایل Word روی کامپیوتری که B Nazanin ندارد با فونت دیگری دیده می‌شود.
+
 **۲. Hermes** (با کاربر `hermes`)
 ```
 hermes config set FILE_TOOLS_KEY <همان API_KEY>
@@ -59,7 +65,7 @@ hermes gateway restart
 - **فرمول‌های تازه** تا وقتی فایل در Excel باز نشود مقدار ندارند و `excel_read` خود فرمول را نشان می‌دهد.
 - **PDF فارسی:** در آزمایش با یک سند فارسی، حدود ۳٪ کلمه‌های خوانده‌شده کمی عوض شدند (مثل «دسرتس» به‌جای «دسترس»)، به‌خاطر حروف چسبیدهٔ فونت. اگر Word سند هست، همان را بدهید.
 - **اسکن و عکس** با OCR خوانده می‌شوند و باید با اصل سند مقایسه شوند.
-- **PDF خروجی** با فونت‌های داخل کانتینر ساخته می‌شود. اگر سند B Nazanin دارد و شکلش مهم است، فایل فونت را به image اضافه کنید.
+- **PDF خروجی** با فونت‌های داخل کانتینر ساخته می‌شود. فونت‌های دیگری که سندها لازم دارند را هم در `fonts/` بگذارید و دوباره build کنید.
 
 ## تست‌ها
 ```

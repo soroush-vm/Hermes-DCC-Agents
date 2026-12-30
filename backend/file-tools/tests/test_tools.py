@@ -187,6 +187,36 @@ def test_word_create_is_rtl():
     assert [x.text for x in p[1].runs if x.bold] == ["پررنگ"]
 
 
+def test_new_word_look(settings):
+    d = paper(word.word_create("a", "کار با LLMها و Rev. B0 (نسخه Word)\n\n| ردیف | مبلغ | کد |\n|---|---|---|\n"
+                                    "| ۱ | -5 | Rev. (A) |\n| 2 | ۱۰ - ۲۰ | پمپ |"))
+    runs = d.paragraphs[0].runs
+    assert [r.text for r in runs if not r.font.rtl] == ["LLM", "Rev. B0", "Word"]
+    fonts = d.styles.element.find(f"{qn('w:docDefaults')}//{qn('w:rFonts')}")
+    assert (fonts.get(qn("w:cs")), fonts.get(qn("w:ascii"))) == ("B Nazanin", "Times New Roman")
+    spacing = d.styles.element.find(f"{qn('w:docDefaults')}//{qn('w:spacing')}")
+    assert spacing.get(qn("w:line")) == str(round(settings.word_line_spacing * 240))
+    t = d.tables[0]
+    assert word_build.is_rtl_table(t)
+    for cell in (c for r in t.rows for c in r.cells):  # every cell starts at the right
+        p = cell.paragraphs[0]
+        assert p._p.pPr.find(qn("w:bidi")) is not None or p.alignment == 2, cell.text
+    assert t.cell(1, 0).paragraphs[0].runs[0].font.name == "B Nazanin"
+
+
+def test_edit_keeps_fonts_and_aligns_numbers():
+    d = docx.Document()
+    t = d.add_table(1, 2)
+    t.table_direction = 1
+    t.cell(0, 0).text, t.cell(0, 1).text = "نام", "7"
+    f = storage.save("a.docx", dump(d))
+    t = paper(word.word_edit(f, [W(action="add_table_row", block=1, values=["پمپ", "12"]),
+                                 W(action="set_table_cell", block=1, row=1, column=2, text="8")])).tables[0]
+    for r in t.rows:
+        p = r.cells[1].paragraphs[0]
+        assert p.alignment == 2 and p.runs[0].font.name is None
+
+
 def test_excel_to_word(xlsx):
     t = paper(word.convert_to_word(xlsx)).tables[0]
     assert [c.text for c in t.rows[1].cells] == ["پمپ", "3"]
@@ -253,6 +283,9 @@ def test_codes_and_columns_survive_pdf():
         assert code in page["text"]
     head, row = page["tables"][0]
     assert head[0] == "شماره مدرک" and row[0] == "SCH-0042" and row[1:] == ["نقشهٔ پمپ", "CODE 1"]
+    f2 = word.word_create("a", "| شرح | بازه | مبلغ |\n|---|---|---|\n| پمپ | ۱۰ - ۲۰ | ۱۲٫۵۰۰ |")["file_id"]
+    row = pdf.pdf_read(pdf.convert_to_pdf(f2)["file_id"])["pages"][0]["tables"][0][1]
+    assert row == ["پمپ", "۱۰ - ۲۰", "۱۲٫۵۰۰"]
     ws = book(excel.convert_to_excel(f))["Table 1"]
     assert ws["A2"].value == "SCH-0042" and ws.sheet_view.rightToLeft
 

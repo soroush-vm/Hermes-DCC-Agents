@@ -165,9 +165,9 @@ def _parts(d) -> list:
     return roots
 
 
-def _set_text(p, text: str) -> None:
+def _set_text(d, p, text: str) -> None:
     parts = _texts(p)
-    para = Paragraph(p, None)
+    para = Paragraph(p, d)
     if parts:
         for t in parts[1:]:
             _write(t, "")
@@ -221,7 +221,7 @@ def _change(d, blocks: list, ch: WordChange) -> str:
     if ch.action == "set_paragraph":
         if is_table:
             raise FileError(f"block {ch.block} جدول است؛ از set_table_cell استفاده کن.")
-        _set_text(el, ch.text)
+        _set_text(d, el, ch.text)
         return f"متن block {ch.block} عوض شد"
 
     if not is_table:
@@ -232,7 +232,9 @@ def _change(d, blocks: list, ch: WordChange) -> str:
         if not 1 <= ch.column <= len(cells):
             raise FileError(f"جدول {len(t.rows)} ردیف و {len(t.columns)} ستون دارد.")
         paras = cells[ch.column - 1].paragraphs
-        _set_text(paras[0]._p, ch.text)
+        _set_text(d, paras[0]._p, ch.text)
+        if word_build.is_rtl_table(t):
+            word_build.align_cell(paras[0])
         for p in paras[1:]:
             p._p.getparent().remove(p._p)
         return f"خانهٔ ({ch.row}, {ch.column}) عوض شد"
@@ -241,6 +243,8 @@ def _change(d, blocks: list, ch: WordChange) -> str:
     cells = t.add_row().cells
     for cell, v in zip(cells, ch.values):
         word_build.fill(cell.paragraphs[0], v)
+        if word_build.is_rtl_table(t):
+            word_build.align_cell(cell.paragraphs[0])
     return "یک ردیف به جدول اضافه شد"
 
 

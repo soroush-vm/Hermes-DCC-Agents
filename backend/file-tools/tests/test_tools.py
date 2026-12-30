@@ -291,6 +291,30 @@ def test_codes_and_columns_survive_pdf():
 
 
 @office
+def test_pdf_name_gives_a_real_pdf():
+    r = word.word_create("گزارش.pdf", "# گزارش\nمتن")
+    assert r["filename"] == "گزارش.pdf" and storage.load(r["file_id"])[1].startswith(b"%PDF")
+    assert word.word_read(r["word_file_id"])["blocks"][0]["text"] == "گزارش"
+    # A Word link whose end was changed to .pdf
+    f = word.word_create("گزارش", "متن")["file_id"]
+    c = TestClient(word.app)
+    for _ in range(2):
+        d = c.get(f"/download/{f}/x.pdf")
+        assert d.content.startswith(b"%PDF") and d.headers["content-type"] == "application/pdf"
+        assert ".pdf" in d.headers["content-disposition"]
+    assert c.get(f"/download/{f}/x.docx").content.startswith(b"PK")
+
+
+def test_open_webui_id(word_file):
+    chat = "fcf1637e-6e4b-4a1d-b43e-f265af276dd8"
+    with pytest.raises(ToolError, match="Open WebUI"):
+        word.word_read(chat)
+    storage.save("a.docx", storage.load(word_file)[1], chat)
+    assert word.word_read(chat)["filename"] == "a.docx"
+    assert TestClient(word.app).get(f"/download/{chat}/a.docx").status_code == 404  # only for the agent
+
+
+@office
 def test_wide_excel_fits_one_page():
     wb = openpyxl.Workbook()
     wb.active.append([f"column {i}" for i in range(40)])

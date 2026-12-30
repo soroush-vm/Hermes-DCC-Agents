@@ -14,9 +14,12 @@ from mcp.server import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
 
-from . import storage
+from . import office, storage
 from .config import get_settings
 from .parser import ParseError
+
+
+OFFICE = (".docx", ".doc", ".xlsx", ".xlsm", ".xls")
 
 
 def check_key(authorization: str) -> tuple[int, str] | None:
@@ -106,6 +109,14 @@ def make_app(mcp: MCPServer, title: str) -> FastAPI:
     def download(file_id: str, name: str):
         try:
             path = storage.path_of(file_id)
+            # The agent sometimes changes the end of a Word or Excel link to .pdf; give what the link says
+            if name.lower().endswith(".pdf") and path.suffix.lower() in OFFICE:
+                source = f"pdf of {file_id}"
+                try:
+                    path = storage.path_of(storage.source_file_id(source))
+                except storage.FileError:
+                    pdf = office.convert(path.name, path.read_bytes(), "pdf")
+                    path = storage.path_of(storage.save(storage.with_ext(path.name, ".pdf"), pdf, source))
         except storage.FileError as exc:
             raise HTTPException(404, str(exc))
         return FileResponse(path, filename=path.name)

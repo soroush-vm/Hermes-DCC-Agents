@@ -100,16 +100,21 @@ def word_read(
 
 @tool(mcp)
 def word_create(
-    filename: Annotated[str, Field(description="نام فایل خروجی، مثل نامه.docx")],
+    filename: Annotated[str, Field(description="نام فایل خروجی، مثل نامه.docx؛ اگر کاربر PDF می‌خواهد نامه.pdf")],
     content: Annotated[str, Field(min_length=1, description=MARKDOWN)],
 ) -> dict:
-    """یک فایل Word جدید از متنی که خودت نوشته‌ای می‌سازد (راست‌به‌چپ برای فارسی) و لینک دانلود می‌دهد. download_url را در پاسخ به کاربر بنویس.
+    """یک فایل Word یا PDF جدید از متنی که خودت نوشته‌ای می‌سازد (راست‌به‌چپ برای فارسی) و لینک دانلود می‌دهد. download_url را عیناً و بدون تغییر در پاسخ به کاربر بنویس.
+    اگر filename به .pdf ختم شود، خروجی واقعاً PDF است و word_file_id نسخهٔ Word آن برای ویرایش بعدی با word_edit است.
 
-    کی استفاده شود: کاربر نامه، گزارش یا متنی را به شکل فایل Word می‌خواهد.
+    کی استفاده شود: کاربر نامه، گزارش یا متنی را به شکل فایل Word یا PDF می‌خواهد.
     کی استفاده نشود: کاربر یک فایل PDF یا اکسل داده و Word آن را می‌خواهد (convert_to_word)؛ یا فایل Word موجود باید عوض شود (word_edit)."""
     d = word_build.new_document()
     word_build.add_markdown(d, content)
-    return saved(with_ext(filename, ".docx"), word_build.dump(d))
+    name, data = with_ext(filename, ".docx"), word_build.dump(d)
+    if filename.strip().lower().endswith(".pdf"):
+        pdf = office.convert(name, data, "pdf")
+        return saved(with_ext(filename, ".pdf"), pdf, word_file_id=storage.save(name, data))
+    return saved(name, data)
 
 
 class WordChange(BaseModel):

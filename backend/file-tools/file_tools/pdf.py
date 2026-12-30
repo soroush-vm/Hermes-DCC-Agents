@@ -170,7 +170,7 @@ def convert_to_pdf(
 
     کی استفاده شود: خروجی‌ای که کاربر می‌خواهد «پی‌دی‌اف» است؛ مثل «این ورد را PDF کن» یا «این اکسل را پی‌دی‌اف کن».
     کی استفاده نشود: خروجی خواسته‌شده Word (convert_to_word) یا اکسل (convert_to_excel) است، حتی اگر فایل ورودی PDF باشد.
-    برای ساخت PDF از متن گفتگو: اول word_create، بعد این ابزار."""
+    برای ساخت PDF از متن گفتگو: word_create با filename که به .pdf ختم شود."""
     name, data = storage.load(file_id)
     ext = Path(name).suffix.lower()
     out_name = with_ext(name, ".pdf")

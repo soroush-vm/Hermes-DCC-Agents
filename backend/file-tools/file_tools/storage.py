@@ -17,6 +17,7 @@ from pathlib import Path
 from .config import get_settings
 
 FILE_ID = re.compile(r"[0-9a-f]{32}")
+CHAT_ID = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 ALLOWED = {".xlsx", ".xlsm", ".xls", ".csv", ".docx", ".doc", ".txt", ".md", ".pdf", ".png", ".jpg", ".jpeg"}
 
 
@@ -58,13 +59,17 @@ def _clean_old(root: Path) -> None:
                 pass
 
 
+def source_file_id(source_id: str) -> str:
+    return hmac.new(get_settings().api_key.encode(), source_id.encode(), hashlib.sha256).hexdigest()[:32]
+
+
 def save(name: str, data: bytes, source_id: str = "") -> str:
     """Stores the file and returns its id. The same source_id always gives the same id, so a
     chat attachment that is sent again with every message is stored once."""
     root = _root()
     _clean_old(root)
     if source_id:
-        file_id = hmac.new(get_settings().api_key.encode(), source_id.encode(), hashlib.sha256).hexdigest()[:32]
+        file_id = source_file_id(source_id)
     else:
         file_id = uuid.uuid4().hex
     folder = root / file_id
@@ -90,7 +95,18 @@ def path_of(file_id: str) -> Path:
 
 
 def load(file_id: str, *exts: str, hint: str = "") -> tuple[str, bytes]:
-    p = path_of(file_id)
+    file_id = file_id.strip().lower()
+    if CHAT_ID.fullmatch(file_id):
+        # The agent often takes the attachment id that Open WebUI shows it; the filter sent the file under that id
+        try:
+            p = path_of(source_file_id(file_id))
+        except FileError:
+            raise FileError(f"«{file_id}» شناسهٔ Open WebUI است و این فایل به ابزارهای فایل نرسیده است. "
+                            "اگر در پیام کاربر بخش «فایل‌های پیوست این گفتگو» هست، file_id را از آنجا بردار. وگرنه به کاربر بگو فایل را "
+                            "دوباره پیوست کند و اگر باز هم نشد فیلتر File Tools Upload را در Open WebUI بررسی کند. "
+                            "فایل را از روی متن دوباره نساز، مگر کاربر بخواهد.") from None
+    else:
+        p = path_of(file_id)
     if exts and p.suffix.lower() not in exts:
         raise FileError(f"«{p.name}» از نوع {' یا '.join(exts)} نیست. {hint}".strip())
     return p.name, p.read_bytes()

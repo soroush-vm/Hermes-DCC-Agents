@@ -5,5 +5,5 @@ sites:
     logged_in_selector: 'a[href*="userdashboard" i], a[href*="logout" i]'
   setad:
     login_url: https://sso2.setadiran.ir/portal/login
-    hosts: [sso2.setadiran.ir, setadiran.ir, www.setadiran.ir]
+    hosts: [setadiran.ir, "*.setadiran.ir"]
     manual_login: true

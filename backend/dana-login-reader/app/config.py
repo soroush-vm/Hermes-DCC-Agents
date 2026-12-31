@@ -50,8 +50,8 @@ class Site(BaseModel):
     @classmethod
     def _hosts(cls, values: list[str]) -> list[str]:
         for value in values:
-            if not re.fullmatch(r"[a-zA-Z0-9.-]+(:\d+)?", value):
-                raise ValueError(f"write only the host, such as portal.example.com, not {value!r}")
+            if not re.fullmatch(r"(\*\.)?[a-zA-Z0-9.-]+(:\d+)?", value):
+                raise ValueError(f"write only the host, such as portal.example.com or *.example.com, not {value!r}")
         return [value.lower() for value in values]
 
     @field_validator("blocked_url_pattern")
@@ -79,7 +79,11 @@ class Site(BaseModel):
             return False
         default = 443 if parts.scheme == "https" else 80
         wanted = parts.hostname if port in (None, default) else f"{parts.hostname}:{port}"
-        return wanted in (self.hosts + self.login_hosts if login else self.hosts)
+        # "*.example.com" stands for every subdomain, but not for example.com itself.
+        return any(
+            wanted.endswith(host[1:]) if host.startswith("*.") else wanted == host
+            for host in (self.hosts + self.login_hosts if login else self.hosts)
+        )
 
     def is_risky(self, url: str) -> bool:
         parts = urlsplit(url)

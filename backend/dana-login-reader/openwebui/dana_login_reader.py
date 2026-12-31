@@ -2,7 +2,7 @@
 title: DANA Login Reader
 description: Reads pages behind a login through the self-hosted DANA Login Reader service, which signs in by itself or gives the user a login link. Read-only. Passwords stay on the server.
 version: 1.1.0
-required_open_webui_version: 0.14.3
+required_open_webui_version: 0.14.0
 """
 
 import json

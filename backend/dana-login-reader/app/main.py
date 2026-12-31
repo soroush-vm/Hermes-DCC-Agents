@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, Header, HTTPException
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, Response
 from mcp.server import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import BaseModel, Field
@@ -19,6 +19,7 @@ from .browser import Reader
 from .config import ReaderError, load_sites
 from .login import LoginDesk
 from .messages import WARNING, explain
+from .parsnamad import DASHBOARD, daily_file
 
 API_KEY = os.environ.get("READER_API_KEY", "")
 if len(API_KEY) < 24:
@@ -30,7 +31,7 @@ LOGIN_HTML = Path(__file__).with_name("login.html").read_text(encoding="utf-8")
 # After these a person can help by signing in on the login page.
 PERSON_CAN_HELP = {
     "manual_login_needed", "captcha", "otp_needed", "no_credentials", "form_not_found",
-    "login_blocked", "login_not_kept", "page_error",
+    "login_blocked", "login_not_kept", "page_error", "site_check",
 }  # fmt: skip
 
 reader = Reader(load_sites())
@@ -118,6 +119,22 @@ async def sites():
 @app.post("/read", dependencies=[Depends(authorized)])
 async def read(request: ReadRequest):
     return await read_page(request)
+
+
+class DayRequest(BaseModel):
+    date: str = Field(pattern=r"^1[34]\d\d/\d\d/\d\d$")
+
+
+@app.post("/parsnamad/daily", dependencies=[Depends(authorized)])
+async def parsnamad_daily(request: DayRequest):
+    """The zip that the panel of Pars Namad offers for one day, or JSON that says what went wrong."""
+    try:
+        data = await daily_file(reader, request.date)
+    except ReaderError as exc:
+        answer = {"ok": False, "code": exc.code, "detail": exc.detail, "form": getattr(exc, "form", "")}
+        link = login_link(reader.site_for(DASHBOARD)) if exc.code in PERSON_CAN_HELP and PUBLIC_URL else ""
+        return {**answer, "login_link": link, "message_for_user": explain(exc.code)}
+    return Response(data, media_type="application/zip")
 
 
 class LinkRequest(BaseModel):

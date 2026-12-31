@@ -1,0 +1,36 @@
+name: dana-login-reader
+services:
+  reader:
+    build: .
+    container_name: dana-login-reader
+    restart: unless-stopped
+    init: true
+    env_file: .env
+    environment:
+      # The address that employees' browsers use for the login page.
+      PUBLIC_URL: ${PUBLIC_URL:-http://192.168.1.185:8020}
+      BROWSER_SANDBOX: ${BROWSER_SANDBOX:-true}
+    volumes:
+      - ./config:/config:ro
+      - reader-data:/data
+    # For the login page. Reading needs READER_API_KEY; the login page needs the secret link from the chat.
+    ports:
+      - "${LOGIN_PORT:-8020}:8020"
+    networks:
+      - dana
+    security_opt:
+      - seccomp:./seccomp_profile.json
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - SYS_CHROOT # lets the seccomp profile allow chroot, which Chromium's own sandbox needs
+    shm_size: 1g
+    mem_limit: 2g
+    cpus: 2.0
+volumes:
+  reader-data:
+networks:
+  dana:
+    external: true
+    name: enterprise-agent-platform_default

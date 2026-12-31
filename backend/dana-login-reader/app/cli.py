@@ -2,6 +2,7 @@
 
 python3 -m app.cli check SITE [URL]     sign in and read one page
 python3 -m app.cli login-link SITE      print the address of the login page
+python3 -m app.cli inspect SITE         describe the login page, without signing in
 python3 -m app.cli import-session SITE  take a session file from standard input
 python3 -m app.cli forget SITE          delete the saved session
 """
@@ -15,6 +16,7 @@ from urllib.parse import urlsplit
 
 from .browser import Reader, write_private
 from .config import ReaderError, load_sites
+from .login import inspect
 
 
 async def check(site, url: str) -> int:
@@ -32,6 +34,15 @@ async def check(site, url: str) -> int:
     return 0
 
 
+async def describe(site) -> int:
+    reader = Reader({site.name: site})
+    try:
+        print("\n".join(await inspect(reader, site)))
+    finally:
+        await reader.close()
+    return 0
+
+
 def login_link(name: str) -> int:
     """Asks the running service, because the login page lives there."""
     request = urllib.request.Request(
@@ -46,7 +57,7 @@ def login_link(name: str) -> int:
 
 
 def main() -> int:
-    if len(sys.argv) < 3 or sys.argv[1] not in ("check", "login-link", "import-session", "forget"):
+    if len(sys.argv) < 3 or sys.argv[1] not in ("check", "login-link", "inspect", "import-session", "forget"):
         print(__doc__)
         return 2
     command, name = sys.argv[1:3]
@@ -55,8 +66,10 @@ def main() -> int:
         print(f"There is no site named {name} in sites.yaml.")
         return 2
     if command == "check":
-        url = sys.argv[3] if len(sys.argv) > 3 else f"{urlsplit(site.login_url).scheme}://{site.hosts[0]}/"
+        url = sys.argv[3] if len(sys.argv) > 3 else f"{urlsplit(site.login_url).scheme}://{urlsplit(site.login_url).netloc}/"
         return asyncio.run(check(site, url))
+    if command == "inspect":
+        return asyncio.run(describe(site))
     if command == "login-link":
         # The length shows whether quotes or special characters in .env changed the password.
         print(f"username: {site.username or '-'}   password: {len(site.password)} characters")

@@ -15,7 +15,7 @@ from urllib.parse import urlsplit
 from playwright.async_api import Error, Page
 from playwright.async_api import TimeoutError as PWTimeout
 
-from .browser import OTP, PASSWORD, USERNAME, Reader, Session, _error_page
+from .browser import OTP, PASSWORD, USERNAME, Reader, Session, _error_page, check_page
 from .config import Site
 
 log = logging.getLogger("uvicorn.error")
@@ -37,21 +37,32 @@ DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "0123456789" 
 # and the picture next to it.
 _MARK_CODE = """(password) => {
   const seen = (el) => { const b = el.getBoundingClientRect(); return b.width > 4 && b.height > 4; };
-  const fields = 'input[name*=captcha i], input[id*=captcha i], input[name*=securitycode i], input[id*=securitycode i]';
-  let area = password.parentElement, field = null;
-  for (; area && !field; area = area.parentElement) {
-    field = [...area.querySelectorAll(fields)].find((el) => !/^(hidden|submit|button|image)$/.test(el.type) && seen(el));
-  }
-  if (!field) return false;
-  field.setAttribute('data-dana-code', '');
   const picture = (el) => {
     const b = el.getBoundingClientRect();
     return b.width >= 40 && b.width <= 500 && b.height >= 15 && b.height <= 200;
   };
-  for (let box = field.parentElement, i = 0; box && i < 5; box = box.parentElement, i++) {
-    const found = [...box.querySelectorAll('img, canvas, svg')].find(picture);
-    if (found) { found.setAttribute('data-dana-code-image', ''); break; }
+  const near = (el, levels) => {
+    for (let box = el.parentElement, i = 0; box && i < levels; box = box.parentElement, i++) {
+      const found = [...box.querySelectorAll('img, canvas, svg')].find(picture);
+      if (found) return found;
+    }
+  };
+  const inputs = (area) => [...area.querySelectorAll('input')].filter(
+    (el) => /^(text|tel|number|search)$/.test(el.type) && seen(el));
+  const says = (el) => [el.name, el.id, el.className, el.placeholder, el.title, el.getAttribute('aria-label'),
+    el.getAttribute('formcontrolname'), ...[...(el.labels || [])].map((label) => label.innerText)].join(' ');
+  const named = /captcha|security-?_?code|کپچا|(کد|عبارت|متن|حروف|ارقام)\\s*(امنیتی|تصویر|داخل تصویر)|تصویر امنیتی/i;
+  let area = password.parentElement, field = null;
+  for (; area && !field; area = area.parentElement) field = inputs(area).find((el) => named.test(says(el)));
+  // No telling name: a text field after the password, in the same form, with a picture beside it.
+  if (!field && password.form) {
+    field = inputs(password.form).find(
+      (el) => password.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING && near(el, 3));
   }
+  if (!field) return false;
+  field.setAttribute('data-dana-code', '');
+  const image = near(field, 5);
+  if (image) image.setAttribute('data-dana-code-image', '');
   return true;
 }"""
 
@@ -206,6 +217,8 @@ class LoginDesk:
                 try:
                     if not self._in_place(login):
                         login.message = "این صفحه جزو آدرس‌های تعریف‌شدهٔ سایت نیست."
+                    elif check_page(login.page.url):
+                        login.message = "سایت هنوز کد امنیتی می‌خواهد. اول کد را ثبت کن."
                     elif await login.page.locator(login.session.site.password_selector or PASSWORD).count():
                         login.message = "هنوز فرم ورود دیده می‌شود. اول وارد شو."
                     else:
@@ -254,8 +267,12 @@ class LoginDesk:
         page, site = login.page, login.session.site
         login.message = ""
         try:
-            status = await self.reader._open(page, site.login_url)
-            if error := _error_page(page, site.login_url, status):
+            url = login.session.check_url or site.login_url
+            status = await self.reader._open(page, url)
+            if check_page(page.url):
+                login.message = "سایت کد امنیتی می‌خواهد. کد را در خود تصویر بنویس و ثبت کن."
+                return
+            if error := _error_page(page, url, status):
                 login.message = f"سایت صفحهٔ ورود را باز نکرد ({error})."
                 return
             try:
@@ -325,7 +342,7 @@ class LoginDesk:
     async def _recognised(self, login: Login) -> bool:
         """True when logged_in_selector shows that the sign-in worked. Without it the person confirms."""
         session, page = login.session, login.page
-        if not session.selector or not session.site.allows(page.url):
+        if not session.selector or not session.site.allows(page.url) or check_page(page.url):
             return False
         if await page.locator(session.site.password_selector or PASSWORD).count():
             return False
@@ -337,10 +354,12 @@ class LoginDesk:
             host = urlsplit(page.url).hostname or ""
             if not host:
                 return {"state": "open", "message": login.message}
-            return {
-                "state": "open",
-                "message": f"سایت به {host} رفت که در sites.yaml نیست. اگر مال همین سایت است، مدیر باید آن را به hosts اضافه کند.",
-            }
+            log.warning("%s: the login page went to %s, which is not in hosts", login.session.site.name, _short(page.url))
+            if page.url.startswith("http:") and login.session.site.allows("https:" + page.url[5:], login=True):
+                message = f"سایت صفحهٔ {host} را بدون https باز کرد. مدیر باید allow_http: true را در sites.yaml بگذارد."
+            else:
+                message = f"سایت به {host} رفت که در sites.yaml نیست. اگر مال همین سایت است، مدیر باید آن را به hosts اضافه کند."
+            return {"state": "open", "message": message}
         await self._prepare(login)
         code_image = await self._code_picture(login)
         image = await page.screenshot(
@@ -350,6 +369,7 @@ class LoginDesk:
             "state": "open",
             "message": login.message,
             "filled": login.filled,
+            "shared": bool(login.session.site.username and login.session.site.password),
             "code": await self._code_field(login) is not None,
             "code_image": code_image,
             "image": base64.b64encode(image).decode(),
@@ -360,6 +380,7 @@ class LoginDesk:
         selector_is_wrong = bool(session.selector) and not await login.page.locator(session.selector).count()
         async with session.lock:
             await self.reader.save_person_login(session, login.page, selector_is_wrong)
+            session.check_url = ""
         login.state = "done"
         login.page = None
         session.person_signing_in = False
@@ -377,3 +398,61 @@ class LoginDesk:
         if login.state != "done":
             login.state = state
         login.page = None
+
+
+def _short(url: str) -> str:
+    """The address without its query, which can hold tokens."""
+    parts = urlsplit(url)
+    return f"{parts.scheme}://{parts.netloc}{parts.path}"
+
+
+_DESCRIBE = """() => {
+  const seen = (el) => { const b = el.getBoundingClientRect(); return b.width > 4 && b.height > 4; };
+  const size = (el) => { const b = el.getBoundingClientRect(); return Math.round(b.width) + 'x' + Math.round(b.height); };
+  const attributes = (el, names) => names.filter((n) => el.getAttribute(n)).map((n) => `${n}="${el.getAttribute(n).slice(0, 80)}"`).join(' ');
+  const lines = [];
+  for (const el of document.querySelectorAll('input, select, button, a[role=button], img, canvas, iframe')) {
+    if (!seen(el) || el.type === 'hidden') continue;
+    const tag = el.tagName.toLowerCase();
+    if (tag === 'img' && el.getBoundingClientRect().width > 500) continue;
+    const source = tag === 'img' || tag === 'iframe' ? ' src=' + (el.src || '').split('?')[0].slice(0, 80) : '';
+    const text = tag === 'button' || tag === 'a' ? ' text=' + el.innerText.trim().slice(0, 40) : '';
+    lines.push(`${tag} ${size(el)} ${attributes(el, ['type', 'name', 'id', 'placeholder', 'aria-label', 'formcontrolname', 'autocomplete'])}${source}${text}`);
+  }
+  return lines.slice(0, 60);
+}"""
+
+
+async def inspect(reader: Reader, site: Site) -> list[str]:
+    """Describes the site's login page for finding out what is wrong. It types nothing and sends no form."""
+    lines = [f"username in .env: {'yes' if site.username else 'NO'}   password: {len(site.password)} characters"]
+    lines.append(f"hosts: {', '.join(site.hosts)}   login_hosts: {', '.join(site.login_hosts) or '-'}")
+    context = await (await reader.browser()).new_context(viewport=VIEW)
+    try:
+        page = await context.new_page()
+        page.on("framenavigated", lambda f: f is page.main_frame and lines.append(f"opened: {_short(f.url)}"))
+        page.on("requestfailed", lambda r: lines.append(f"failed: {_short(r.url)} {r.failure}"))
+        try:
+            lines.append(f"status: {await reader._open(page, site.login_url)}")
+        except Error as exc:
+            problem = reader._explain(exc)
+            lines.append(f"NOT OPENED: {problem.code} {problem.detail}")
+            return lines
+        await page.wait_for_timeout(3_000)
+        lines.append(f"title: {await page.title()}")
+        lines.append(f"address allowed: {'yes' if site.allows(page.url, login=True) else 'NO, add this host to hosts'}")
+        password = page.locator(site.password_selector or PASSWORD).first
+        found = await password.count() > 0
+        code = found and await password.evaluate(_MARK_CODE)
+        picture = await page.locator(CODE_IMAGE).count() > 0
+        lines.append(f"password field: {found}   code field: {bool(code)}   code picture: {picture}")
+        for frame in page.frames:
+            try:
+                parts = await frame.evaluate(_DESCRIBE)
+            except Error:
+                continue
+            if parts:
+                lines += [f"--- {'page' if frame is page.main_frame else 'frame'} {_short(frame.url)}", *parts]
+        return lines
+    finally:
+        await context.close()

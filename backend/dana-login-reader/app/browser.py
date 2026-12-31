@@ -24,6 +24,9 @@ MAX_SCROLLS = 25
 # Some sites answer a visitor who is not signed in with an error page instead of the login form.
 ERROR_PAGE = re.compile(r"(?i)/(error|40[134]|not-?found|access-?denied|unauthori[sz]ed|forbidden)([/.?]|$)")
 
+# Some sites show a security code to a signed-in visitor who opened many pages. Only a person answers it.
+CHECK_PAGE = re.compile(r"(?i)/captcha/?$")
+
 PASSWORD = "input[type=password]:visible"
 USERNAME = ", ".join(
     f"{field}:visible"
@@ -70,6 +73,7 @@ class Session:
         self.failures = 0
         self.signed_in = False  # known from a sign-in since this service started
         self.person_signing_in = False
+        self.check_url = ""  # the page that the site covered with a security code
         self.extra = read_extra(site)
 
     @property
@@ -124,19 +128,7 @@ class Reader:
         async with session.lock:
             page = await (await self.context(session)).new_page()
             try:
-                status = await self._open(page, url)
-                error = _error_page(page, url, status)
-                signed_in_now = False
-                if await self._needs_login(page, session) or (error and not session.signed_in):
-                    await self._login(page, session)
-                    signed_in_now = True
-                    status = await self._open(page, url)
-                    if await self._needs_login(page, session):
-                        raise ReaderError("login_not_kept")
-                    error = _error_page(page, url, status)
-                self._check_place(page, site)
-                if error:
-                    raise ReaderError("page_error", error)
+                signed_in_now = await self.open_signed_in(page, session, url)
                 if site.ready_selector:
                     try:
                         await page.locator(site.ready_selector).first.wait_for(state="visible", timeout=15_000)
@@ -157,6 +149,32 @@ class Reader:
                 except Error:
                     pass
 
+    async def open_signed_in(self, page: Page, session: Session, url: str) -> bool:
+        """Opens a page and signs in first when that is needed. Says whether it signed in now."""
+        site = session.site
+        status = await self._open(page, url)
+        self._check_code(page, session, url)
+        error = _error_page(page, url, status)
+        signed_in_now = False
+        if await self._needs_login(page, session) or (error and not session.signed_in):
+            await self._login(page, session)
+            signed_in_now = True
+            status = await self._open(page, url)
+            self._check_code(page, session, url)
+            if await self._needs_login(page, session):
+                raise ReaderError("login_not_kept")
+            error = _error_page(page, url, status)
+        self._check_place(page, site)
+        if error:
+            raise ReaderError("page_error", error)
+        return signed_in_now
+
+    @staticmethod
+    def _check_code(page: Page, session: Session, url: str) -> None:
+        if check_page(page.url) and not check_page(url):
+            session.check_url = url
+            raise ReaderError("site_check")
+
     async def context(self, session: Session) -> BrowserContext:
         """The site's browser context. Call it with session.lock held."""
         browser = await self.browser()
@@ -173,7 +191,7 @@ class Reader:
             session.context = await browser.new_context(
                 storage_state=str(file) if mtime else None,
                 viewport={"width": 1366, "height": 900},
-                accept_downloads=False,
+                accept_downloads=True,
                 service_workers="block",
             )
             session.context.set_default_timeout(15_000)
@@ -435,6 +453,10 @@ def read_extra(site: Site) -> dict:
         return json.loads(site.extra_file.read_text(encoding="utf-8"))
     except FileNotFoundError:
         return {}
+
+
+def check_page(url: str) -> bool:
+    return bool(CHECK_PAGE.search(urlsplit(url).path))
 
 
 def _error_page(page: Page, asked: str, status: int | None) -> str:

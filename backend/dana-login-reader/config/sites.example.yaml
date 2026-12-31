@@ -3,7 +3,7 @@
 sites:
   portal:                                      # نام دلخواه: حروف کوچک انگلیسی، عدد، -
     login_url: https://portal.example.com/login
-    hosts: [portal.example.com]                # فقط صفحههای این آدرسها خوانده میشوند
+    hosts: [portal.example.com]                # فقط صفحههای این آدرسها خوانده میشوند؛ "*.example.com" یعنی همهٔ زیردامنهها
 
     # --- همهٔ موارد زیر اختیاریاند ---
     # login_hosts: [sso.example.com]           # اگر فرم login روی آدرس دیگری است

@@ -1,0 +1,14 @@
+# به ~/.hermes/config.yaml اضافه کن.
+# کلیدهای mcp_servers و platform_toolsets از قبل هستند. دوباره ننویسشان؛ فقط مقدار تازه را زیر همان‌ها بگذار.
+
+mcp_servers:
+  login_reader:
+    url: "http://127.0.0.1:8020/mcp"
+    headers:
+      Authorization: "Bearer ${LOGIN_READER_KEY}"   # مقدارش در ~/.hermes/.env است
+    timeout: 300
+    tools: {resources: false, prompts: false}
+
+platform_toolsets:
+  # فهرست فعلی خودت بماند؛ فقط login_reader را به آخرش اضافه کن
+  api_server: [web, excel, word, pdf, pc_files, login_reader]

@@ -97,6 +97,12 @@ hermes gateway restart
 
 ## رفع مشکل
 
+اگر صفحهٔ ورود سایتی درست کار نکرد، این دستور فرم آن را توصیف می‌کند. وارد حساب نمی‌شود و رمز را نشان نمی‌دهد:
+
+```bash
+docker compose exec reader python3 -m app.cli inspect portal
+```
+
 | پیام `check` | کار لازم |
 |---|---|
 | `form_not_found` | در صفحهٔ login، راست‌کلیک > Inspect بزن و `username_selector`، `password_selector` و `submit_selector` را بنویس |
@@ -129,7 +135,7 @@ log: `docker compose logs --tail 50 reader`
 `.env` و `config/sites.yaml` دست نمی‌خورند. فایل zip را به `~/enterprise-agent-platform/backend/` ببر و آنجا بزن:
 
 ```bash
-python3 -m zipfile -e dana-login-reader-1.1.1.zip .
+python3 -m zipfile -e dana-login-reader-1.1.2.zip .
 cd dana-login-reader
 docker compose up -d --build
 ```

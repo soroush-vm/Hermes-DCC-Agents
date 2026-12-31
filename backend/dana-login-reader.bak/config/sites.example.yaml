@@ -1,0 +1,17 @@
+# هر سایت یک بخش دارد. رمز اینجا نوشته نمیشود؛ جای آن در فایل .env است.
+# بعد از هر تغییر: docker compose up -d --force-recreate
+sites:
+  portal:                                      # نام دلخواه: حروف کوچک انگلیسی، عدد، -
+    login_url: https://portal.example.com/login
+    hosts: [portal.example.com]                # فقط صفحههای این آدرسها خوانده میشوند
+
+    # --- همهٔ موارد زیر اختیاریاند ---
+    # login_hosts: [sso.example.com]           # اگر فرم login روی آدرس دیگری است
+    # logged_in_selector: "a[href*=logout]"    # چیزی که فقط بعد از login دیده میشود (توصیه میشود)
+    # username_selector: "#username"           # فقط اگر فرم خودکار پیدا نشد
+    # password_selector: "#password"
+    # submit_selector: "button[type=submit]"
+    # otp_selector: "#otp"
+    # ready_selector: "table.orders"           # صبر تا این بخش صفحه load شود
+    # manual_login: true                       # همیشه از لینک ورود استفاده شود؛ login خودکار انجام نشود
+    # allow_http: true                         # سایت داخلی بدون https (رمز رمزنگارینشده فرستاده میشود)
